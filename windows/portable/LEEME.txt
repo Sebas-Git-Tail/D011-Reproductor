@@ -1,0 +1,62 @@
+﻿D011 Reproductor — versión portable para Windows
+================================================
+
+Cómo usarlo
+-----------
+1. Descomprimí la carpeta D011 donde quieras (por ejemplo en Documentos).
+2. Abrí D011.exe.
+
+No hace falta instalar nada. Para borrarlo, borrá la carpeta.
+
+Cargar música
+-------------
+- Botón [+]: abrir o agregar archivos o una carpeta entera (con sus subcarpetas).
+- Arrastrar canciones o carpetas a la ventana: reemplazan la lista.
+  Con Ctrl apretado, o soltándolas sobre la lista, se agregan al final.
+- También se pueden soltar encima de D011.exe, o usar «Abrir con» > D011.exe.
+
+Formatos: mp3, flac, ogg, opus, wav, m4a, aac y wma.
+
+Al cerrarlo se acuerda de la lista, del tema y del punto donde iba, del volumen
+y de los modos (aleatorio, repetir).
+
+Teclas
+------
+Espacio            reproducir / pausar
+← / →              retroceder / adelantar 5 segundos
+Ctrl+← / Ctrl+→    tema anterior / siguiente
+↑ / ↓              subir / bajar el volumen
+L                  mostrar u ocultar la lista
+S                  aleatorio
+R                  repetir: no / todos / uno
+Ctrl+O             abrir archivos
+Supr               quitar de la lista los temas elegidos
+
+Las teclas multimedia del teclado (reproducir/pausa, siguiente, anterior, stop)
+andan aunque D011 esté minimizado. Si otro programa ya las usa (Spotify, por
+ejemplo), andan solo con la ventana de D011 adelante.
+
+La lista (≡ СПИСОК)
+-------------------
+Doble clic en un tema para escucharlo. Los temas se pueden arrastrar para
+cambiar el orden. Clic derecho: reproducir, quitar, vaciar o agregar.
+
+¿Por qué el ícono de D011.exe es el de Python?
+-----------------------------------------------
+D011.exe es el pythonw.exe oficial de python.org con otro nombre, firmado por la
+Python Software Foundation. Por eso Windows 11 (el «Control de aplicaciones
+inteligente») lo deja abrir. Cambiarle el ícono rompería esa firma.
+La ventana y la barra de tareas sí muestran el ícono de D011.
+Si querés un acceso directo con otro ícono: clic derecho en D011.exe > Crear acceso
+directo > Propiedades > Cambiar icono.
+
+Imágenes
+--------
+En app\imagenes están portada.jpg (la carátula cuando la canción no trae una) e
+icono.png. Se pueden reemplazar por otras con el mismo nombre (.png o .jpg).
+
+Si algo falla
+-------------
+Sale un cartel con el error, que además queda guardado en
+%LOCALAPPDATA%\D011\error.log. D011-consola.exe hace lo mismo que D011.exe pero
+con una ventana negra donde se ven los mensajes: sirve para averiguar qué pasa.

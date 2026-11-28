@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+# Lo compilado (instalador, portable, video) va en los releases, no en git
+Salida/
+# Copias con el nombre original de las imágenes (iguales a portada.jpg e icono.png)
+imagenes/doll_pin_png_by_destructorrobo_dfrnvts-300w.png
+imagenes/dummblyx_Twitter___Murder_drones.jpg
