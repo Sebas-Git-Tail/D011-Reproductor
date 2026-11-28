@@ -1,7 +1,8 @@
 # D011 Reproductor
 
 Reproductor de música con estética de Doll (*Murder Drones*): negro, rojo holográfico,
-textos en ruso y letra de terminal. Hecho en Python con PySide6 (Qt 6).
+textos en ruso y letra de terminal. Hecho en Python con PySide6 (Qt 6), con una versión para
+Android en Kotlin (ver «Android»).
 
 ## Qué hace
 
@@ -64,6 +65,20 @@ Hay dos formas de distribuirlo. Las dos se arman en una máquina virtual con Win
 
 Pasos: `windows/pasos/paso1..5.ps1` (Python, dependencias, PyInstaller, Inno Setup, instalar y probar) y
 `windows/portable/armar-portable.ps1`. La versión sale de `VERSION` en `reproductor.py`.
+
+## Android
+
+Versión en Kotlin (Jetpack Compose + Media3/ExoPlayer) en `android/`. Hace lo mismo que la de PC
+(salvo .wma), sigue sonando en segundo plano con controles en la notificación y los auriculares, y
+se actualiza sola desde el servidor de la casa (carpeta `/D011/`, archivo `D011-<versión>.apk`).
+
+```
+cd android
+./Compilar-para-Android.sh      # pruebas + APK firmado en ../Salida/D011-<versión>.apk
+```
+
+Necesita el SDK de Android (`ANDROID_HOME`, por defecto `~/Android/Sdk`) y Java 17. La versión sale
+de `versionName` en `android/app/build.gradle.kts`. Android 8 o más nuevo.
 
 ## Pruebas
 
