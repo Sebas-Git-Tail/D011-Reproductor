@@ -6,6 +6,9 @@ Android en Kotlin (ver «Android»).
 
 ## Qué hace
 
+- Biblioteca con pestañas (cola, canciones, álbumes, artistas y carpetas) y buscador. Encuentra
+  sola la música de la carpeta del usuario y de los otros discos (en Android, la del celular), y
+  deja ocultar carpetas (por ejemplo, las notas de voz de WhatsApp, que arrancan ocultas).
 - Reproduce mp3, flac, ogg, opus, wav, m4a, aac y wma. No necesita VLC.
 - Muestra título, artista y carátula de cada canción (si el archivo los trae).
 - Barra de progreso para adelantar o volver, y barras que se mueven con la música.
@@ -28,6 +31,8 @@ Android en Kotlin (ver «Android»).
 | R | repetir |
 | Ctrl+O | abrir archivos |
 | Supr | quitar de la lista los temas elegidos |
+| Ctrl+F | buscar en la biblioteca |
+| Esc | borrar la búsqueda / volver de un álbum, artista o carpeta |
 
 Las teclas multimedia del teclado también andan. En Windows, aunque la ventana esté minimizada.
 
@@ -39,7 +44,11 @@ python reproductor.py [canciones o carpetas]
 ```
 
 En Arch Linux: `pacman -S pyside6 qt6-multimedia-ffmpeg python-mutagen`.
-`mutagen` es opcional: sin él no hay carátulas (el título y el artista los lee Qt igual).
+`mutagen` es opcional: sin él no hay carátulas (el título y el artista los lee Qt igual) y la
+biblioteca muestra solo nombres de archivo.
+
+La biblioteca está en `biblioteca.py` (sin Qt). Guarda lo que encontró en
+`biblioteca.json` (carpeta de datos de la app). `D011_BIBLIOTECA=carpeta[:otra]` cambia dónde busca.
 
 ## Imágenes
 

@@ -13,9 +13,30 @@ class Ajustes(contexto: Context) {
         get() = p.getInt("volumen", 70)
         set(v) = p.edit { putInt("volumen", v) }
 
+    // Desde la 1.3.0 el panel (con la biblioteca) arranca abierto
     var listaVisible: Boolean
-        get() = p.getBoolean("lista_visible", false)
+        get() = p.getBoolean("lista_visible", true)
         set(v) = p.edit { putBoolean("lista_visible", v) }
+
+    /** Pestaña del panel: 0 cola, 1 canciones, 2 álbumes, 3 artistas, 4 carpetas. */
+    var pestana: Int
+        get() = p.getInt("pestana", 1)
+        set(v) = p.edit { putInt("pestana", v) }
+
+    /** Panel agrandado (el visor queda en una línea). */
+    var panelGrande: Boolean
+        get() = p.getBoolean("panel_grande", false)
+        set(v) = p.edit { putBoolean("panel_grande", v) }
+
+    /** Carpetas ocultas de la biblioteca (rutas completas; también se ocultan sus subcarpetas). */
+    var listaNegra: Set<String>
+        get() = p.getStringSet("lista_negra", emptySet())!!.toSet()
+        set(v) = p.edit { putStringSet("lista_negra", v.toSet()) }
+
+    /** Ya se ocultaron las notas de voz de WhatsApp la primera vez (no se repite si las muestra). */
+    var ocultasIniciales: Boolean
+        get() = p.getBoolean("ocultas_iniciales", false)
+        set(v) = p.edit { putBoolean("ocultas_iniciales", v) }
 
     var aleatorio: Boolean
         get() = p.getBoolean("aleatorio", false)

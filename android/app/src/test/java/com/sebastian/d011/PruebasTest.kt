@@ -110,3 +110,82 @@ class ActualizadorTest {
         assertEquals(listOf("https://bodrio.seb-dev.fyi/"), Actualizador.raices("no es json"))
     }
 }
+
+class IndiceTest {
+    private val raiz = "/storage/emulated/0"
+    private val raices = listOf(raiz, "/storage/1A2B-3C4D")
+    private val wa = "$raiz/Android/media/com.whatsapp/WhatsApp/Media"
+
+    private fun c(carpeta: String, nombre: String, titulo: String? = null, artista: String? = null, album: String? = null, pista: Int = 0) =
+        Cancion("content://x/$carpeta/$nombre", nombre, carpeta, titulo, artista, album, 1000, pista)
+
+    private val canciones = listOf(
+        c("$raiz/Music/Rock", "02 b.mp3", "Bé", "Banda", "Disco", 2),
+        c("$raiz/Music/Rock", "01 a.mp3", "Canción", "Banda", "Disco", 1),
+        c("$raiz/Music/Rock/Vivo", "x.mp3", null, null, null),
+        c("$wa/WhatsApp Voice Notes/202647", "PTT-1.opus"),
+        c("$wa/WhatsApp Voice Notes/202648", "PTT-2.opus"),
+        c("$wa/WhatsApp Audio", "AUD-1.mp3", "Tema", "Otro", "Disco"),
+        c("/storage/1A2B-3C4D/Música", "10 z.flac", "Zeta", "Otro", null),
+    )
+
+    @Test
+    fun listaNegraOcultaSubcarpetasPeroNoParecidas() {
+        val negra = setOf("$raiz/Music/Rock")
+        assertTrue(Indice.oculta("$raiz/Music/Rock", negra))
+        assertTrue(Indice.oculta("$raiz/Music/Rock/Vivo", negra))
+        assertFalse(Indice.oculta("$raiz/Music/Rocks", negra))
+        assertEquals(4, Indice.visibles(canciones, negra).size)
+    }
+
+    @Test
+    fun notasDeVozDeWhatsAppArrancanOcultas() {
+        assertEquals(setOf("$wa/WhatsApp Voice Notes"), Indice.ocultasAlEmpezar(canciones))
+        val visibles = Indice.visibles(canciones, Indice.ocultasAlEmpezar(canciones))
+        assertFalse(visibles.any { it.nombre.startsWith("PTT") })
+        assertTrue(visibles.any { it.nombre == "AUD-1.mp3" })      // «WhatsApp Audio» no se oculta
+    }
+
+    @Test
+    fun ancestrosParaElegirQueOcultar() {
+        val a = Indice.ancestros("$wa/WhatsApp Voice Notes/202648", raices, maximo = 3)
+        assertEquals(listOf("$wa/WhatsApp Voice Notes/202648", "$wa/WhatsApp Voice Notes", wa), a)
+        assertEquals(listOf("$raiz/Music"), Indice.ancestros("$raiz/Music", raices))   // nunca la raíz
+        assertEquals("Music/Rock", Indice.rutaVisible("$raiz/Music/Rock", raices))
+        assertEquals("Música", Indice.rutaVisible("/storage/1A2B-3C4D/Música", raices))
+    }
+
+    @Test
+    fun buscarSinTildesNiMayusculas() {
+        assertEquals(listOf("01 a.mp3"), Indice.buscar(canciones, "cancion BANDA").map { it.nombre })
+        assertEquals(listOf("10 z.flac"), Indice.buscar(canciones, "música").map { it.nombre })   // por carpeta
+        assertEquals(canciones.size, Indice.buscar(canciones, "  ").size)
+    }
+
+    @Test
+    fun agrupa() {
+        val albumes = Indice.albumes(canciones)
+        val disco = albumes.first { it.nombre == "Disco" }
+        assertEquals(listOf("01 a.mp3", "02 b.mp3", "AUD-1.mp3"), disco.canciones.map { it.nombre })   // por pista
+        assertEquals("varios", disco.detalle)
+        assertTrue(albumes.any { it.nombre == "Vivo" })        // sin etiqueta: el nombre de la carpeta
+        val artistas = Indice.artistas(canciones).map { it.nombre }
+        assertTrue(Indice.SIN_ARTISTA in artistas && "Banda" in artistas)
+        val carpetas = Indice.carpetas(canciones, raices)
+        assertEquals(6, carpetas.size)
+        val rock = carpetas.first { it.nombre == "Rock" }
+        assertEquals("Music", rock.detalle)
+        assertEquals(listOf("01 a.mp3", "02 b.mp3"), rock.canciones.map { it.nombre })
+        assertEquals(listOf("Canción", "Bé", "Tema", "x", "Zeta").sorted(), Indice.canciones(canciones.take(3) + canciones.drop(5)).map { it.tituloVisible }.sorted())
+        assertEquals(1, Indice.buscarGrupos(carpetas, "zeta").size)      // por una canción de adentro
+    }
+
+    @Test
+    fun carpetasSeguidasDeSusSubcarpetas() {
+        val cs = listOf("musica", "musica2/Album", "musica/Disco 2", "musica10").map { c("$raiz/m/$it", "a.mp3") }
+        assertEquals(
+            listOf("m/musica", "m/musica/Disco 2", "m/musica2/Album", "m/musica10"),
+            Indice.carpetas(cs, raices).map { it.detalle + "/" + it.nombre },
+        )
+    }
+}

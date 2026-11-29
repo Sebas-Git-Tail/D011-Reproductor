@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.text.format.Formatter
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -45,6 +46,11 @@ class MainActivity : ComponentActivity(), Acciones {
         }
     }
 
+    private var pedidas = 0
+    private val pedirPermiso = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) Biblioteca.iniciar(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
@@ -65,6 +71,7 @@ class MainActivity : ComponentActivity(), Acciones {
         // Conectarse a la sesión crea el servicio (y lo mantiene mientras la app está a la vista)
         val token = SessionToken(this, ComponentName(this, ServicioReproduccion::class.java))
         controlador = MediaController.Builder(this, token).buildAsync()
+        Biblioteca.iniciar(this)      // también al volver de los ajustes, por si dio el permiso ahí
     }
 
     override fun onStop() {
@@ -108,6 +115,28 @@ class MainActivity : ComponentActivity(), Acciones {
             else elegirCarpeta.launch(null)
         } catch (e: Exception) {
             aviso("No se pudo abrir el selector de archivos.")
+        }
+    }
+
+    override fun pedirPermisoMusica() {
+        // Si ya lo negó dos veces, Android no vuelve a preguntar: se abren los ajustes de la app
+        if (pedidas >= 2 && !shouldShowRequestPermissionRationale(Biblioteca.permiso)) {
+            aviso("Activá «Música y audio» en Permisos.")
+            startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            return
+        }
+        pedidas++
+        pedirPermiso.launch(Biblioteca.permiso)
+    }
+
+    override fun volverABuscar() {
+        if (!Biblioteca.tienePermiso(this)) pedirPermisoMusica()
+        else {
+            Biblioteca.volverABuscar(this)
+            aviso("Buscando música…")
         }
     }
 

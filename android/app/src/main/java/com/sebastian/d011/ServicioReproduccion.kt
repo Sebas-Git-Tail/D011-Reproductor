@@ -369,6 +369,32 @@ class ServicioReproduccion : MediaSessionService() {
         if (!hayLista) cargar(temas) else player.addMediaItems(temas.map(::itemDe))
     }
 
+    /** Los pone justo después del tema actual (también con aleatorio: suenan a continuación). */
+    fun reproducirDespues(temas: List<Tema>) {
+        if (temas.isEmpty()) return
+        if (!hayLista) {
+            cargar(temas)
+            return
+        }
+        val actual = player.currentMediaItemIndex
+        val desde = actual + 1
+        player.addMediaItems(desde, temas.map(::itemDe))
+        if (player.shuffleModeEnabled) {
+            // Orden: el actual, los nuevos y después lo que faltaba, en el orden que ya tenía
+            val nuevos = (desde until desde + temas.size).toList()
+            val tl = player.currentTimeline
+            val resto = mutableListOf<Int>()
+            var i = tl.getNextWindowIndex(actual, Player.REPEAT_MODE_OFF, true)
+            while (i != C.INDEX_UNSET) {
+                if (i !in nuevos) resto += i
+                i = tl.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, true)
+            }
+            val faltan = (0 until player.mediaItemCount).filter { it != actual && it !in nuevos && it !in resto }
+            val orden = listOf(actual) + nuevos + resto + faltan
+            player.setShuffleOrder(DefaultShuffleOrder(orden.toIntArray(), Random.nextLong()))
+        }
+    }
+
     /** Reproducir o pausar (Espacio). */
     fun alternar() {
         if (player.isPlaying) player.pause() else reproducir()

@@ -13,6 +13,7 @@ D = tempfile.mkdtemp(prefix="d011-prueba-")
 CAPTURA = sys.argv[sys.argv.index("--captura") + 1] if "--captura" in sys.argv else None
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 os.environ["XDG_CONFIG_HOME"] = os.path.join(D, "config")  # QSettings aparte
+os.environ["XDG_DATA_HOME"] = os.path.join(D, "datos")     # caché de la biblioteca aparte
 sys.path.insert(0, str(RAIZ))
 os.chdir(D)
 from PIL import Image
@@ -43,6 +44,14 @@ tono(f"{M}/10 diez.wma", 880, 3, "-c:a", "wmav2", "-metadata", "title=Título Di
 tono(f"{M}/sub/3 tres.aac", 550, 3, "-c:a", "aac")
 open(f"{M}/notas.txt", "w").write("no es audio")
 open(f"{M}/sub/roto.flac", "wb").write(os.urandom(4000))
+# Otra carpeta para la biblioteca, con notas de voz de WhatsApp (arrancan ocultas)
+O = os.path.join(D, "otra")
+VOZ = os.path.join(O, "WhatsApp", "Media", "WhatsApp Voice Notes", "202648")
+os.makedirs(VOZ)
+tono(f"{VOZ}/PTT-1.opus", 300, 2, "-c:a", "libopus")
+os.makedirs(os.path.join(O, ".oculta"))
+tono(f"{O}/.oculta/no.mp3", 300, 1)              # carpeta oculta: no se busca ahí
+os.environ["D011_BIBLIOTECA"] = M + os.pathsep + O
 
 import reproductor as r
 from PySide6.QtCore import Qt, QMimeData, QUrl, QPointF
@@ -120,7 +129,11 @@ ok(w.volumen.value() == 10, f"↑ sube el volumen (detenido): {w.volumen.value()
 QTest.keyClick(w, Qt.Key.Key_Down); QTest.keyClick(w, Qt.Key.Key_Down); QTest.keyClick(w, Qt.Key.Key_Down)
 ok(w.volumen.value() == 0, f"↓ baja el volumen: {w.volumen.value()}")
 
-# g) lista
+# g) lista (desde la 1.3.0 el panel arranca abierto)
+ok(w._lista_abierta(), "el panel arranca abierto")
+w.pestanas.setCurrentIndex(0)
+QTest.keyClick(w, Qt.Key.Key_L); QTest.qWait(100)
+ok(not w._lista_abierta(), "L oculta el panel")
 QTest.keyClick(w, Qt.Key.Key_L); QTest.qWait(200)
 ok(w._lista_abierta() and w.panel_lista.count() == 5, f"L muestra la lista ({w.panel_lista.count()} temas)")
 ok(w.panel_lista.item(1).text().startswith("▶") and "Artista B — Título Dos" in w.panel_lista.item(1).text(),
@@ -175,11 +188,12 @@ w.tocar_fila(1)
 marcado_a = None
 for paso in range(45):  # mirar cada 200 ms durante 9 s
     QTest.qWait(200)
-    if marcado_a is None and "ОШИБКА" in w.pantalla.text() and "dañado" in w.pantalla.text():
+    # Son bytes al azar: a veces Qt da el error enseguida y a veces lo detecta el vigía («¿dañado?»)
+    if marcado_a is None and "ОШИБКА" in w.pantalla.text():
         marcado_a = (paso + 1) * 0.2
     if nombre() == "1 uno.mp3":
         break
-ok(marcado_a is not None, f"archivo roto: el vigía lo marca (a los {marcado_a} s)")
+ok(marcado_a is not None, f"archivo roto: se marca el error (a los {marcado_a} s)")
 ok(nombre() == "1 uno.mp3", f"archivo roto: después pasa al siguiente ({nombre()}, a los {(paso + 1) * 0.2:.1f} s)")
 
 # i) se acuerda de todo
@@ -194,6 +208,70 @@ ok(os.path.basename(w2.player.source().toLocalFile()) == "1 uno.mp3" and w2.play
    "recuerda el tema (sin reproducir)")
 ok(abs(w2.player.position() - pos_guardada) < 600, f"recuerda la posición ({pos_guardada} → {w2.player.position()} ms)")
 ok(w2.aleatorio and w2.repetir == "uno" and w2.volumen.value() == 0 and w2._lista_abierta(), "recuerda modos, volumen y lista abierta")
+
+# m) biblioteca
+w2.player.stop()
+# QTest.qWait no suelta el GIL: el hilo de la biblioteca casi no avanzaría. time.sleep sí.
+import time
+for _ in range(200):
+    if w.indexador is not None and not w.indexador.corriendo and w.canciones:
+        break
+    time.sleep(0.05)
+    app.processEvents()
+nombres = sorted(c.nombre for c in w.canciones)
+ok(nombres == sorted(["1 uno.mp3", "2 dos.m4a", "10 diez.wma", "3 tres.aac", "roto.flac", "PTT-1.opus"]),
+   f"biblioteca: encuentra todo menos lo de carpetas ocultas ({nombres})")
+uno = w.por_ruta.get(os.path.normcase(f"{M}/1 uno.mp3"))
+ok(uno is not None and uno.titulo == "Título Uno" and uno.artista == "Artista A" and 7000 < uno.duracion < 9000,
+   f"biblioteca: etiquetas y duración ({uno})")
+ok(any(x.endswith("WhatsApp Voice Notes") for x in w.negra), f"notas de voz de WhatsApp ocultas al empezar ({w.negra})")
+w.pestanas.setCurrentIndex(1); QTest.qWait(100)
+arbol = w.arbol_canciones
+ok(arbol.topLevelItemCount() == 5, f"ТРЕКИ sin las notas de voz ({arbol.topLevelItemCount()})")
+w.buscador.setText("titulo DOS"); QTest.qWait(400)
+ok(arbol.topLevelItemCount() == 1 and arbol.topLevelItem(0).text(0) == "Título Dos", "buscar sin tildes ni mayúsculas")
+w.buscador.setText("artista"); QTest.qWait(400)
+ok(arbol.topLevelItemCount() == 3, f"buscar por artista ({arbol.topLevelItemCount()})")
+w.buscador.clear(); QTest.qWait(400)
+w.pestanas.setCurrentIndex(4); QTest.qWait(100)
+pila, lista_carpetas, _, arbol_carpeta = w.vistas_grupo[4]
+ok(lista_carpetas.count() == 2, f"ПАПКИ: dos carpetas a la vista ({lista_carpetas.count()})")
+w.negra.add(os.path.join(M, "sub")); w._refrescar_biblioteca()
+ok(lista_carpetas.count() == 1, "ocultar una carpeta la saca")
+w.mostrar_carpeta(os.path.join(M, "sub"))
+ok(lista_carpetas.count() == 2, "mostrarla de nuevo")
+op = r.bib.ancestros(VOZ, w.raices)
+ok(op == [VOZ, os.path.dirname(VOZ), os.path.dirname(os.path.dirname(VOZ)), os.path.join(O, "WhatsApp")],
+   f"niveles para ocultar, sin llegar a la raíz ({[os.path.relpath(x, O) for x in op]})")
+w._abrir_grupo(4, "carpeta:" + os.path.join(M, "sub"))
+ok(pila.currentIndex() == 1 and arbol_carpeta.topLevelItemCount() == 2, "abrir una carpeta muestra sus canciones")
+w._grupo_abierto_hacer(4, "cargar"); QTest.qWait(800)
+ok([os.path.basename(x) for x in w.lista] == ["3 tres.aac", "roto.flac"], f"▶ TODO carga la carpeta ({[os.path.basename(x) for x in w.lista]})")
+w._cerrar_grupo(4)
+ok(pila.currentIndex() == 0, "‹ vuelve a la lista de carpetas")
+w.pestanas.setCurrentIndex(2); QTest.qWait(100)
+ok(w.vistas_grupo[2][1].count() == 2, f"АЛЬБОМЫ: sin etiqueta, una por carpeta ({w.vistas_grupo[2][1].count()})")
+w.pestanas.setCurrentIndex(3); QTest.qWait(100)
+ok(w.vistas_grupo[3][1].count() == 4, f"АРТИСТЫ: A, B, C y sin artista ({w.vistas_grupo[3][1].count()})")
+w.pestanas.setCurrentIndex(1); QTest.qWait(100)
+dos = next(arbol.topLevelItem(i) for i in range(arbol.topLevelItemCount()) if arbol.topLevelItem(i).text(0) == "Título Dos")
+w._tocar_de_arbol(arbol, dos); QTest.qWait(1000)
+ok(nombre() == "2 dos.m4a" and len(w.lista) == 5, f"doble clic en ТРЕКИ suena la lista desde ahí ({nombre()}, {len(w.lista)})")
+dos = next(arbol.topLevelItem(i) for i in range(arbol.topLevelItemCount()) if arbol.topLevelItem(i).text(0) == "Título Dos")
+ok(dos.foreground(0).color().name() == r.ROJO, "la canción que suena, en rojo en la biblioteca")
+w.reproducir_despues([f"{M}/1 uno.mp3"])
+ok(len(w.lista) == 6 and w.lista[w.indice + 1].endswith("1 uno.mp3"), "reproducir después: queda a continuación")
+w.siguiente(aviso=False); QTest.qWait(800)
+ok(nombre() == "1 uno.mp3", f"…y es lo que suena después ({nombre()})")
+w.aleatorio = True; w._rehacer_orden()
+w.reproducir_despues([f"{M}/sub/3 tres.aac"]); w._avanzar(1)
+ok(w.lista[w.indice].endswith("3 tres.aac"), "reproducir después también con aleatorio")
+w.aleatorio = False; w.player.stop()
+cache = r.bib.cargar_cache(w._archivo_cache())
+ok(len(cache) == 6, f"caché de etiquetas guardada ({len(cache)})")
+w3 = r.ReproductorDoll()
+ok(len(w3.canciones) == 6, "la segunda vez la biblioteca aparece enseguida (de la caché)")
+w3.player.stop()
 
 # captura con la lista abierta y sonando (en silencio)
 if CAPTURA:

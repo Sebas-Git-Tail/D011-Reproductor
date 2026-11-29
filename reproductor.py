@@ -35,6 +35,11 @@ Teclas:
 Arrastrar canciones o carpetas a la ventana las carga (con Ctrl, o soltándolas
 sobre la lista, se agregan al final). Al cerrar recuerda la lista, el tema,
 el punto donde iba, el volumen y los modos.
+
+Biblioteca (desde la 1.3.0, ver biblioteca.py): pestañas con todas las canciones,
+álbumes, artistas y carpetas que encuentra en la carpeta del usuario y en los otros
+discos, con buscador y carpetas ocultas (lista negra). D011_BIBLIOTECA=carpeta[:otra]
+cambia dónde busca (lo usan las pruebas).
 """
 
 import base64
@@ -43,30 +48,43 @@ import os
 import random
 import re
 import sys
+import threading
 from array import array
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, Qt, QTimer, QUrl
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
+from PySide6.QtCore import QObject, QSettings, QStandardPaths, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtMultimedia import QAudioFormat, QAudioOutput, QMediaMetaData, QMediaPlayer
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QButtonGroup,
+    QDialog,
+    QDialogButtonBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QMenu,
     QMessageBox,
     QPushButton,
+    QRadioButton,
     QSizePolicy,
     QSlider,
+    QStackedWidget,
     QStyle,
+    QTabWidget,
+    QTreeWidget,
+    QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
+
+import biblioteca as bib
 
 try:
     from PySide6.QtMultimedia import QtAudio
@@ -85,7 +103,7 @@ except ImportError:
     mutagen = None
 
 NOMBRE_APP = "D011"
-VERSION = "1.1.0"
+VERSION = "1.3.0"
 EXTENSIONES_IMAGEN = (".png", ".jpg", ".jpeg", ".webp")
 EXTENSIONES_AUDIO = ("mp3", "wav", "flac", "ogg", "opus", "m4a", "aac", "wma")
 TAM_PORTADA = 110
@@ -144,6 +162,27 @@ QMenu::item {{ padding: 4px 18px; }}
 QMenu::item:selected {{ background: {ROJO}; color: #ffffff; }}
 QToolTip {{ background: #111111; color: {TEXTO}; border: 1px solid {ROJO}; }}
 QLabel#pie {{ color: {ROJO}; font-size: 8pt; font-style: italic; }}
+QTabWidget::pane {{ border: 1px solid #3a0010; background: #050002; top: -1px; }}
+QTabBar::tab {{
+    background: #120004; color: #888888; padding: 5px 10px; border: 1px solid #3a0010;
+    border-bottom: none; font-size: 9pt;
+}}
+QTabBar::tab:selected {{ color: {ROJO}; font-weight: bold; border-color: {ROJO}; background: #050002; }}
+QLineEdit#buscador {{
+    background: #0a0003; color: {TEXTO}; border: 1px solid #3a0010; padding: 4px 6px;
+    selection-background-color: {ROJO};
+}}
+QLineEdit#buscador:focus {{ border-color: {ROJO}; }}
+QLabel#estadoBiblioteca {{ color: #666666; font-size: 8pt; }}
+QTreeWidget, QListWidget#grupos {{
+    background: #050002; border: none; outline: none; font-size: 10pt; alternate-background-color: #0b0004;
+}}
+QTreeWidget::item, QListWidget#grupos::item {{ padding: 2px 4px; }}
+QTreeWidget::item:selected, QListWidget#grupos::item:selected {{ background: {ROJO_OSCURO}; color: #ffffff; }}
+QHeaderView::section {{ background: #120004; color: {ROJO}; border: none; border-right: 1px solid #3a0010; padding: 3px 6px; }}
+QDialog {{ border: 1px solid {ROJO}; }}
+QRadioButton::indicator:checked {{ background: {ROJO}; border: 1px solid {ROJO}; border-radius: 6px; }}
+QRadioButton::indicator:unchecked {{ border: 1px solid #888888; border-radius: 6px; }}
 """
 
 
@@ -405,6 +444,118 @@ class Visualizador(QWidget):
 
 # -------------------------------------------------------------------- ventana
 
+class Indexador(QObject):
+    """Busca la música en un hilo aparte y avisa con señales (llegan en el hilo de la ventana)."""
+
+    avance = Signal(str)
+    listo = Signal(object)
+
+    def __init__(self, raices, archivo_cache):
+        super().__init__()
+        self.raices = raices
+        self.archivo_cache = archivo_cache
+        self.corriendo = False
+        self._cancelar = False
+
+    def empezar(self):
+        self.corriendo = True
+        threading.Thread(target=self._correr, name="d011-biblioteca", daemon=True).start()
+
+    def cancelar(self):
+        self._cancelar = True
+
+    def _correr(self):
+        cancelado = lambda: self._cancelar
+        try:
+            rutas = bib.buscar_archivos(self.raices, cancelado, lambda n: self.avance.emit(f"ИНДЕКСАЦИЯ: {n} archivos…"))
+            if self._cancelar:
+                return
+            cache = bib.cargar_cache(self.archivo_cache)
+            canciones, nueva = bib.indexar(rutas, cache, cancelado,
+                                           lambda i, n: self.avance.emit(f"ИНДЕКСАЦИЯ: etiquetas {i}/{n}…"))
+            if self._cancelar:
+                return
+            try:
+                bib.guardar_cache(self.archivo_cache, nueva)
+            except OSError:
+                pass
+            self.corriendo = False
+            self.listo.emit(canciones)
+        except Exception as e:  # que un error raro no deje la biblioteca «buscando» para siempre
+            self.corriendo = False
+            self.avance.emit(f"ERR: {e}")
+        finally:
+            self.corriendo = False
+
+
+class DialogoOcultar(QDialog):
+    """Elegir qué nivel ocultar: la carpeta o alguna de las que la contienen (con sus subcarpetas)."""
+
+    def __init__(self, padre, opciones):
+        super().__init__(padre)
+        self.setWindowTitle("Ocultar carpeta")
+        self._opciones = opciones
+        capa = QVBoxLayout(self)
+        texto = QLabel("Sus canciones (y las de sus subcarpetas) dejan de aparecer en la biblioteca.\n"
+                       "Los archivos no se tocan.")
+        capa.addWidget(texto)
+        self._grupo = QButtonGroup(self)
+        for i, (_, visible) in enumerate(opciones):
+            boton = QRadioButton(visible)
+            boton.setChecked(i == 0)
+            self._grupo.addButton(boton, i)
+            capa.addWidget(boton)
+        botones = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botones.button(QDialogButtonBox.StandardButton.Ok).setText("OCULTAR")
+        botones.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
+        botones.accepted.connect(self.accept)
+        botones.rejected.connect(self.reject)
+        capa.addWidget(botones)
+
+    def elegida(self):
+        return self._opciones[max(0, self._grupo.checkedId())][0]
+
+
+class DialogoOcultas(QDialog):
+    """La lista negra, para volver a mostrar carpetas."""
+
+    def __init__(self, ventana):
+        super().__init__(ventana)
+        self.ventana = ventana
+        self.setWindowTitle("Carpetas ocultas")
+        self.resize(520, 300)
+        capa = QVBoxLayout(self)
+        capa.addWidget(QLabel("Estas carpetas (y sus subcarpetas) no aparecen en la biblioteca."))
+        self.lista = QListWidget(objectName="grupos")
+        capa.addWidget(self.lista, 1)
+        fila = QHBoxLayout()
+        mostrar = QPushButton("MOSTRAR DE NUEVO")
+        mostrar.clicked.connect(self._mostrar)
+        cerrar = QPushButton("Cerrar")
+        cerrar.clicked.connect(self.accept)
+        fila.addWidget(mostrar)
+        fila.addStretch()
+        fila.addWidget(cerrar)
+        capa.addLayout(fila)
+        self._llenar()
+
+    def _llenar(self):
+        self.lista.clear()
+        for ruta in sorted(self.ventana.negra):
+            item = QListWidgetItem(bib.ruta_visible(ruta, self.ventana.raices))
+            item.setData(ROL_RUTA, ruta)
+            item.setToolTip(ruta)
+            self.lista.addItem(item)
+        if not self.ventana.negra:
+            self.lista.addItem("(ninguna: para ocultar una, clic derecho en una canción o una carpeta)")
+
+    def _mostrar(self):
+        for item in self.lista.selectedItems():
+            if item.data(ROL_RUTA):
+                self.ventana.mostrar_carpeta(item.data(ROL_RUTA))
+        self._llenar()
+
+
 class ReproductorDoll(QWidget):
     def __init__(self):
         super().__init__()
@@ -579,8 +730,10 @@ class ReproductorDoll(QWidget):
         self.panel_lista.customContextMenuRequested.connect(self._menu_lista)
         self.panel_lista.itemDoubleClicked.connect(lambda item: self.tocar_fila(self.panel_lista.row(item)))
         self.panel_lista.model().rowsMoved.connect(lambda *_: QTimer.singleShot(0, self._lista_reordenada))
-        self.panel_lista.hide()
-        raiz.addWidget(self.panel_lista, 1)
+        # La cola va en la primera pestaña del panel, junto a la biblioteca
+        self._armar_biblioteca()
+        self.panel.hide()
+        raiz.addWidget(self.panel, 1)
 
         raiz.addStretch(0)
         # «/!\» y no «⚠»: en Windows el ⚠ sale como emoji amarillo (Qt ignora el selector U+FE0E)
@@ -602,6 +755,8 @@ class ReproductorDoll(QWidget):
             ("R", lambda: self.boton_repetir.click()),
             ("Ctrl+O", lambda: self.abrir(archivos=True, agregar=False)),
             ("Del", self.quitar_elegidos),
+            ("Ctrl+F", self._ir_al_buscador),
+            ("Esc", self._escape),
         )
         for teclas, accion in atajos:
             QShortcut(QKeySequence(teclas), self, activated=accion)
@@ -645,6 +800,10 @@ class ReproductorDoll(QWidget):
 
     def _texto_tema(self, ruta):
         titulo, artista = self.titulos.get(ruta, (None, None))
+        if not titulo and not artista:   # si está en la biblioteca, ya se leyeron sus etiquetas
+            c = self.por_ruta.get(os.path.normcase(ruta))
+            if c:
+                titulo, artista = c.titulo, c.artista
         if titulo and artista:
             return f"{artista} — {titulo}"
         return titulo or Path(ruta).name
@@ -699,20 +858,21 @@ class ReproductorDoll(QWidget):
 
     def _lista_abierta(self):
         # isHidden y no isVisible: antes de mostrar la ventana, isVisible da False igual
-        return not self.panel_lista.isHidden()
+        return not self.panel.isHidden()
 
     def _mostrar_lista(self, visible, ajustar_tamano=True):
         if visible == self._lista_abierta():
             self.boton_lista.setChecked(visible)
             return
         self.boton_lista.setChecked(visible)
-        alto = 220
-        self.panel_lista.setVisible(visible)
+        alto = 320
+        self.panel.setVisible(visible)
         if ajustar_tamano and not (self.isMaximized() or self.isFullScreen()):
             self.resize(self.width(), self.height() + (alto if visible else -alto))
             self._entrar_en_pantalla()
         if visible:
             self._refrescar_lista()
+            self._refrescar_biblioteca()
 
     def _entrar_en_pantalla(self):
         """Si al crecer la ventana se sale por abajo, la sube; si ni así entra, la achica."""
@@ -737,6 +897,7 @@ class ReproductorDoll(QWidget):
             item.setToolTip(ruta)
             self.panel_lista.addItem(item)
         self._marcar_actual()
+        self._filtrar_cola()
 
     def _marcar_actual(self):
         for fila in range(self.panel_lista.count()):
@@ -788,7 +949,7 @@ class ReproductorDoll(QWidget):
             self._tocar_actual()
 
     def quitar_elegidos(self):
-        if not self._lista_abierta():
+        if not self._lista_abierta() or self.pestanas.currentIndex() != 0:
             return
         filas = sorted({self.panel_lista.row(item) for item in self.panel_lista.selectedItems()}, reverse=True)
         if not filas:
@@ -880,7 +1041,7 @@ class ReproductorDoll(QWidget):
         rutas = [url.toLocalFile() for url in evento.mimeData().urls() if url.isLocalFile()]
         if not rutas:
             return
-        sobre_lista = self._lista_abierta() and self.panel_lista.geometry().contains(evento.position().toPoint())
+        sobre_lista = self._lista_abierta() and self.panel.geometry().contains(evento.position().toPoint())
         con_ctrl = bool(evento.modifiers() & Qt.KeyboardModifier.ControlModifier)
         if sobre_lista or con_ctrl:
             self.agregar_rutas(rutas)
@@ -930,7 +1091,8 @@ class ReproductorDoll(QWidget):
         self.ultimo_error = ""
         self._ultima_posicion, self._segundos_quieto = -1, 0
         if ruta not in self.titulos:
-            titulo, artista = leer_etiquetas(ruta)
+            c = self.por_ruta.get(os.path.normcase(ruta))
+            titulo, artista = (c.titulo, c.artista) if c and (c.titulo or c.artista) else leer_etiquetas(ruta)
             if titulo or artista:
                 self.titulos[ruta] = (titulo, artista)
         self._poner_portada(leer_portada(ruta))
@@ -938,6 +1100,7 @@ class ReproductorDoll(QWidget):
         if reproducir:
             self.player.play()
         self._marcar_actual()
+        self._marcar_actual_biblioteca()
         self._actualizar_visor()
 
     def alternar(self):
@@ -1098,6 +1261,380 @@ class ReproductorDoll(QWidget):
         self._avanzar(1)
         self._tocar_actual()
 
+    # ------------------------------------------------------------------ biblioteca
+
+    def _armar_biblioteca(self):
+        self.canciones = []        # todas las encontradas (también las de carpetas ocultas)
+        self.por_ruta = {}
+        self.indexador = None
+        self._volver_a_buscar = False
+        self._abiertos = {}        # pestaña → clave del álbum/artista/carpeta abierto
+        self._grupos = {}          # pestaña → {clave: Grupo}
+        ajustes = self._ajustes()
+        self.negra = set(str(x) for x in (ajustes.value("lista_negra", [], type=list) or []))
+        self.raices = self._raices()
+
+        self.panel = QWidget()
+        capa = QVBoxLayout(self.panel)
+        capa.setContentsMargins(0, 0, 0, 0)
+        capa.setSpacing(4)
+        fila = QHBoxLayout()
+        fila.setSpacing(6)
+        self.buscador = QLineEdit(objectName="buscador")
+        self.buscador.setPlaceholderText("> ПОИСК: título, artista, álbum…  (Ctrl+F)")
+        self.buscador.setClearButtonEnabled(True)
+        # Solo con clic o Ctrl+F: si no, al abrir se quedaría con el foco y Espacio, S, R… se escribirían ahí
+        self.buscador.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self._reloj_busqueda = QTimer(self, singleShot=True, interval=200)
+        self._reloj_busqueda.timeout.connect(self._refrescar_biblioteca)
+        self.buscador.textChanged.connect(lambda _: self._reloj_busqueda.start())
+        self.boton_menu_biblioteca = self._boton("⋮", self._menu_biblioteca, "Carpetas ocultas y dónde buscar música", True)
+        self.boton_menu_biblioteca.setMinimumHeight(26)
+        fila.addWidget(self.buscador, 1)
+        fila.addWidget(self.boton_menu_biblioteca)
+        capa.addLayout(fila)
+        self.estado_biblioteca = QLabel(objectName="estadoBiblioteca")
+        capa.addWidget(self.estado_biblioteca)
+
+        self.pestanas = QTabWidget()
+        self.pestanas.setDocumentMode(False)
+        self.pestanas.tabBar().setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.pestanas.addTab(self.panel_lista, "ОЧЕРЕДЬ")
+        self.arbol_canciones = self._arbol()
+        self.pestanas.addTab(self.arbol_canciones, "ТРЕКИ")
+        self.vistas_grupo = {}
+        for tipo, nombre in ((2, "АЛЬБОМЫ"), (3, "АРТИСТЫ"), (4, "ПАПКИ")):
+            pila = QStackedWidget()
+            lista = QListWidget(objectName="grupos")
+            lista.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            lista.itemDoubleClicked.connect(lambda item, t=tipo: self._abrir_grupo(t, item.data(ROL_RUTA)))
+            lista.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            lista.customContextMenuRequested.connect(lambda punto, t=tipo, l=lista: self._menu_grupo(t, l, punto))
+            detalle = QWidget()
+            capa_detalle = QVBoxLayout(detalle)
+            capa_detalle.setContentsMargins(0, 0, 0, 0)
+            capa_detalle.setSpacing(2)
+            cabecera = QHBoxLayout()
+            volver = self._boton("‹", lambda _=False, t=tipo: self._cerrar_grupo(t), "Volver (Esc)", True)
+            titulo = QLabel(objectName="cabeceraVisor")
+            todo = self._boton("▶ TODO", lambda _=False, t=tipo: self._grupo_abierto_hacer(t, "cargar"), "Reproducir todo", True)
+            cola = self._boton("+ COLA", lambda _=False, t=tipo: self._grupo_abierto_hacer(t, "agregar"), "Agregar todo a la cola", True)
+            cabecera.addWidget(volver)
+            cabecera.addWidget(titulo, 1)
+            cabecera.addWidget(todo)
+            cabecera.addWidget(cola)
+            capa_detalle.addLayout(cabecera)
+            arbol = self._arbol()
+            capa_detalle.addWidget(arbol, 1)
+            pila.addWidget(lista)
+            pila.addWidget(detalle)
+            self.vistas_grupo[tipo] = (pila, lista, titulo, arbol)
+            self.pestanas.addTab(pila, nombre)
+        self.pestanas.currentChanged.connect(lambda _: self._refrescar_biblioteca())
+        capa.addWidget(self.pestanas, 1)
+
+        # Lo de la última vez enseguida; la búsqueda nueva arranca apenas se muestra la ventana
+        self._poner_canciones(bib.desde_cache(bib.cargar_cache(self._archivo_cache())))
+        QTimer.singleShot(400, self.buscar_musica)
+
+    def _arbol(self):
+        arbol = QTreeWidget()
+        arbol.setColumnCount(4)
+        arbol.setHeaderLabels(["Título", "Artista", "Álbum", "⏱"])
+        arbol.setRootIsDecorated(False)
+        arbol.setUniformRowHeights(True)
+        arbol.setAlternatingRowColors(True)
+        arbol.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        arbol.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        cabecera = arbol.header()
+        cabecera.setStretchLastSection(False)
+        cabecera.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        cabecera.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
+        cabecera.setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)
+        cabecera.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        arbol.setColumnWidth(1, 130)
+        arbol.setColumnWidth(2, 130)
+        arbol.itemDoubleClicked.connect(lambda item, _col, a=arbol: self._tocar_de_arbol(a, item))
+        arbol.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        arbol.customContextMenuRequested.connect(lambda punto, a=arbol: self._menu_canciones(a, punto))
+        return arbol
+
+    def _raices(self):
+        prueba = os.environ.get("D011_BIBLIOTECA")
+        if prueba:
+            return [r for r in prueba.split(os.pathsep) if os.path.isdir(r)]
+        extra = [str(x) for x in (self._ajustes().value("carpetas_extra", [], type=list) or []) if os.path.isdir(str(x))]
+        return list(dict.fromkeys(bib.raices_por_defecto() + extra))
+
+    def _archivo_cache(self):
+        carpeta = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
+        return os.path.join(carpeta or os.path.expanduser("~"), "biblioteca.json")
+
+    def buscar_musica(self):
+        """Vuelve a recorrer las carpetas en un hilo aparte (la ventana sigue respondiendo)."""
+        if self.indexador is not None and self.indexador.corriendo:
+            self._volver_a_buscar = True
+            return
+        self.indexador = Indexador(self.raices, self._archivo_cache())
+        self.indexador.avance.connect(self._avance_biblioteca)
+        self.indexador.listo.connect(self._biblioteca_lista)
+        self.indexador.empezar()
+        self._mostrar_estado_biblioteca("ИНДЕКСАЦИЯ: buscando música…")
+
+    def _avance_biblioteca(self, texto):
+        self._mostrar_estado_biblioteca(texto)
+
+    def _biblioteca_lista(self, canciones):
+        self._poner_canciones(canciones)
+        if self._volver_a_buscar:
+            self._volver_a_buscar = False
+            QTimer.singleShot(0, self.buscar_musica)
+
+    def _poner_canciones(self, canciones):
+        self.canciones = canciones
+        self.por_ruta = {os.path.normcase(c.ruta): c for c in canciones}
+        ajustes = self._ajustes()
+        # La primera vez, las notas de voz de WhatsApp quedan ocultas (se pueden volver a mostrar)
+        if canciones and not ajustes.value("ocultas_iniciales", False, type=bool):
+            nuevas = bib.ocultas_al_empezar(canciones)
+            if nuevas:
+                self.negra |= nuevas
+                self._guardar_negra()
+            ajustes.setValue("ocultas_iniciales", True)
+        self._refrescar_biblioteca()
+        self._refrescar_lista()
+
+    def _mostrar_estado_biblioteca(self, extra=None):
+        visibles = len(bib.visibles(self.canciones, self.negra))
+        ocultas = len(self.canciones) - visibles
+        texto = f"{visibles} треков" + (f" · {ocultas} en carpetas ocultas" if ocultas else "")
+        if not self.canciones and not (self.indexador and self.indexador.corriendo):
+            texto = "No se encontró música. ⋮ → «Buscar música también en…»"
+        self.estado_biblioteca.setText(texto + (f"   [{extra}]" if extra else ""))
+
+    def _guardar_negra(self):
+        self._ajustes().setValue("lista_negra", sorted(self.negra))
+
+    def _refrescar_biblioteca(self):
+        if not hasattr(self, "pestanas"):
+            return
+        corriendo = self.indexador is not None and self.indexador.corriendo
+        self._mostrar_estado_biblioteca("ИНДЕКСАЦИЯ…" if corriendo else None)
+        if not self._lista_abierta():
+            return
+        tipo = self.pestanas.currentIndex()
+        texto = self.buscador.text()
+        if tipo == 0:
+            self._filtrar_cola()
+            return
+        visibles = bib.visibles(self.canciones, self.negra)
+        if tipo == 1:
+            self._llenar_arbol(self.arbol_canciones, bib.buscar(bib.canciones_ordenadas(visibles), texto))
+            return
+        if tipo == 2:
+            grupos = bib.albumes(visibles)
+        elif tipo == 3:
+            grupos = bib.artistas(visibles)
+        else:
+            grupos = bib.carpetas(visibles, self.raices)
+        self._grupos[tipo] = {g.clave: g for g in grupos}
+        pila, lista, titulo, arbol = self.vistas_grupo[tipo]
+        abierto = self._grupos[tipo].get(self._abiertos.get(tipo))
+        if abierto is not None:
+            titulo.setText(f"{abierto.nombre}  ·  {abierto.detalle}")
+            self._llenar_arbol(arbol, bib.buscar(abierto.canciones, texto))
+            pila.setCurrentIndex(1)
+            return
+        self._abiertos.pop(tipo, None)
+        lista.clear()
+        for g in bib.buscar_grupos(grupos, texto):
+            item = QListWidgetItem(f"{g.nombre}\n    {g.detalle}  ·  {len(g.canciones)}")
+            item.setData(ROL_RUTA, g.clave)
+            if tipo == 4:
+                item.setToolTip(g.canciones[0].carpeta)
+            lista.addItem(item)
+        pila.setCurrentIndex(0)
+
+    def _llenar_arbol(self, arbol, canciones):
+        arbol.clear()
+        actual = os.path.normcase(self.lista[self.indice]) if self.lista else None
+        items = []
+        for c in canciones:
+            item = QTreeWidgetItem([c.titulo_visible, c.artista or "—", c.album or "",
+                                    formato_tiempo(c.duracion) if c.duracion else ""])
+            item.setData(0, ROL_RUTA, c.ruta)
+            item.setToolTip(0, c.ruta)
+            item.setTextAlignment(3, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            if os.path.normcase(c.ruta) == actual:
+                self._resaltar(item, True)
+            items.append(item)
+        arbol.addTopLevelItems(items)
+
+    def _resaltar(self, item, actual):
+        for col in range(4):
+            fuente = item.font(col)
+            fuente.setBold(actual)
+            item.setFont(col, fuente)
+            item.setForeground(col, QColor(ROJO if actual else TEXTO))
+
+    def _marcar_actual_biblioteca(self):
+        """El tema que suena, en rojo en la pestaña que se ve."""
+        if not self._lista_abierta():
+            return
+        tipo = self.pestanas.currentIndex()
+        arbol = self.arbol_canciones if tipo == 1 else self.vistas_grupo[tipo][3] if tipo in self.vistas_grupo else None
+        if arbol is None:
+            return
+        actual = os.path.normcase(self.lista[self.indice]) if self.lista else None
+        for i in range(arbol.topLevelItemCount()):
+            item = arbol.topLevelItem(i)
+            self._resaltar(item, os.path.normcase(item.data(0, ROL_RUTA)) == actual)
+
+    def _filtrar_cola(self):
+        """Con el buscador, en la cola quedan a la vista solo los temas que coinciden."""
+        palabras = bib.normalizar(self.buscador.text()).split() if hasattr(self, "buscador") else []
+        for fila in range(self.panel_lista.count()):
+            item = self.panel_lista.item(fila)
+            texto = bib.normalizar(item.text() + " " + os.path.basename(item.data(ROL_RUTA) or ""))
+            item.setHidden(bool(palabras) and not all(p in texto for p in palabras))
+
+    def _abrir_grupo(self, tipo, clave):
+        self._abiertos[tipo] = clave
+        self._refrescar_biblioteca()
+
+    def _cerrar_grupo(self, tipo):
+        self._abiertos.pop(tipo, None)
+        self._refrescar_biblioteca()
+
+    def _grupo_abierto_hacer(self, tipo, que):
+        grupo = self._grupos.get(tipo, {}).get(self._abiertos.get(tipo))
+        if grupo is not None:
+            rutas = [c.ruta for c in grupo.canciones]
+            self.cargar_rutas(rutas) if que == "cargar" else self.agregar_rutas(rutas)
+
+    def _ir_al_buscador(self):
+        if not self._lista_abierta():
+            self._mostrar_lista(True)
+        self.buscador.setFocus()
+        self.buscador.selectAll()
+
+    def _escape(self):
+        if self.buscador.text():
+            self.buscador.clear()
+        elif self.pestanas.currentIndex() in self._abiertos:
+            self._cerrar_grupo(self.pestanas.currentIndex())
+        self.setFocus()
+
+    def _tocar_de_arbol(self, arbol, item):
+        """Doble clic en una canción: suena la lista que se ve, desde esa canción."""
+        rutas = [arbol.topLevelItem(i).data(0, ROL_RUTA) for i in range(arbol.topLevelItemCount())]
+        elegida = item.data(0, ROL_RUTA)
+        rutas = [r for r in rutas if os.path.isfile(r)]
+        if elegida in rutas:
+            self.cargar_rutas(rutas, indice=rutas.index(elegida))
+
+    def _menu_canciones(self, arbol, punto):
+        item = arbol.itemAt(punto)
+        if item is None:
+            return
+        if not item.isSelected():
+            arbol.clearSelection()
+            item.setSelected(True)
+        rutas = [i.data(0, ROL_RUTA) for i in arbol.selectedItems()]
+        carpeta = os.path.dirname(item.data(0, ROL_RUTA))
+        menu = QMenu(self)
+        menu.addAction("Reproducir", lambda: self.cargar_rutas(rutas))
+        menu.addAction("Reproducir después", lambda: self.reproducir_despues(rutas))
+        menu.addAction("Agregar a la cola", lambda: self.agregar_rutas(rutas))
+        menu.addSeparator()
+        menu.addAction("Ocultar carpeta…", lambda: self.ocultar_carpeta(carpeta))
+        menu.addAction("Abrir la carpeta", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(carpeta)))
+        menu.exec(arbol.viewport().mapToGlobal(punto))
+
+    def _menu_grupo(self, tipo, lista, punto):
+        item = lista.itemAt(punto)
+        grupo = self._grupos.get(tipo, {}).get(item.data(ROL_RUTA)) if item else None
+        if grupo is None:
+            return
+        rutas = [c.ruta for c in grupo.canciones]
+        menu = QMenu(self)
+        menu.addAction("Abrir", lambda: self._abrir_grupo(tipo, grupo.clave))
+        menu.addAction("Reproducir", lambda: self.cargar_rutas(rutas))
+        menu.addAction("Reproducir después", lambda: self.reproducir_despues(rutas))
+        menu.addAction("Agregar a la cola", lambda: self.agregar_rutas(rutas))
+        if tipo == 4:
+            carpeta = grupo.canciones[0].carpeta
+            menu.addSeparator()
+            menu.addAction("Ocultar carpeta…", lambda: self.ocultar_carpeta(carpeta))
+            menu.addAction("Abrir la carpeta", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(carpeta)))
+        menu.exec(lista.viewport().mapToGlobal(punto))
+
+    def _menu_biblioteca(self):
+        menu = QMenu(self)
+        menu.addAction("Carpetas ocultas…", self.ver_ocultas)
+        menu.addAction("Volver a buscar música", self.buscar_musica)
+        menu.addAction("Buscar música también en…", self._agregar_carpeta_biblioteca)
+        extra = [str(x) for x in (self._ajustes().value("carpetas_extra", [], type=list) or [])]
+        if extra:
+            sacar = menu.addMenu("Dejar de buscar en")
+            for carpeta in extra:
+                sacar.addAction(carpeta, lambda c=carpeta: self._sacar_carpeta_biblioteca(c))
+        menu.exec(self.boton_menu_biblioteca.mapToGlobal(self.boton_menu_biblioteca.rect().bottomLeft()))
+
+    def _agregar_carpeta_biblioteca(self):
+        carpeta = QFileDialog.getExistingDirectory(self, "Buscar música también en esta carpeta")
+        if not carpeta:
+            return
+        ajustes = self._ajustes()
+        extra = [str(x) for x in (ajustes.value("carpetas_extra", [], type=list) or [])]
+        if carpeta not in extra:
+            ajustes.setValue("carpetas_extra", extra + [carpeta])
+        self.raices = self._raices()
+        self.buscar_musica()
+
+    def _sacar_carpeta_biblioteca(self, carpeta):
+        ajustes = self._ajustes()
+        extra = [str(x) for x in (ajustes.value("carpetas_extra", [], type=list) or []) if str(x) != carpeta]
+        ajustes.setValue("carpetas_extra", extra)
+        self.raices = self._raices()
+        self.buscar_musica()
+
+    def ocultar_carpeta(self, carpeta):
+        opciones = bib.ancestros(carpeta, self.raices)
+        if not opciones:
+            return
+        dialogo = DialogoOcultar(self, [(r, bib.ruta_visible(r, self.raices)) for r in opciones])
+        if dialogo.exec() == QDialog.DialogCode.Accepted:
+            self.negra.add(dialogo.elegida())
+            self._guardar_negra()
+            self._refrescar_biblioteca()
+
+    def ver_ocultas(self):
+        DialogoOcultas(self).exec()
+
+    def mostrar_carpeta(self, carpeta):
+        self.negra.discard(carpeta)
+        self._guardar_negra()
+        self._refrescar_biblioteca()
+
+    def reproducir_despues(self, rutas):
+        """Los pone justo después del tema actual (también con aleatorio: suenan a continuación)."""
+        rutas = expandir_rutas(rutas)
+        if not rutas:
+            return
+        if not self.lista:
+            self.cargar_rutas(rutas)
+            return
+        desde, n = self.indice + 1, len(rutas)
+        self.lista[desde:desde] = rutas
+        orden = [i + n if i >= desde else i for i in self.orden]
+        p = orden.index(self.indice)
+        self.orden = orden[: p + 1] + list(range(desde, desde + n)) + orden[p + 1:]
+        self.pos_orden = p
+        self._refrescar_lista()
+        self._actualizar_visor()
+
     # ------------------------------------------------- ajustes que se recuerdan
 
     def _ajustes(self):
@@ -1110,11 +1647,13 @@ class ReproductorDoll(QWidget):
         repetir = str(ajustes.value("repetir", "no"))
         self.repetir = repetir if repetir in REPETIR else "no"
         self._mostrar_modos()
-        if ajustes.value("lista_visible", False, type=bool):
+        self.pestanas.setCurrentIndex(min(4, max(0, int(ajustes.value("pestana", 1)))))
+        # Desde la 1.3.0 el panel (con la biblioteca) arranca abierto
+        if ajustes.value("lista_visible", True, type=bool):
             self._mostrar_lista(True, ajustar_tamano=False)
         geometria = ajustes.value("geometria")
         if geometria is None or not self.restoreGeometry(geometria):
-            self.resize(560, self.sizeHint().height())
+            self.resize(620, max(self.sizeHint().height(), 680 if self._lista_abierta() else 0))
 
     def restaurar_lista(self):
         """Vuelve a cargar la lista de la última vez (sin reproducir), si los archivos siguen ahí."""
@@ -1134,6 +1673,7 @@ class ReproductorDoll(QWidget):
         ajustes.setValue("aleatorio", self.aleatorio)
         ajustes.setValue("repetir", self.repetir)
         ajustes.setValue("lista_visible", self._lista_abierta())
+        ajustes.setValue("pestana", self.pestanas.currentIndex())
         ajustes.setValue("geometria", self.saveGeometry())
         ajustes.setValue("lista", list(self.lista))
         ajustes.setValue("actual", self.lista[self.indice] if self.lista else "")
@@ -1141,6 +1681,8 @@ class ReproductorDoll(QWidget):
         ajustes.sync()
 
     def closeEvent(self, evento):
+        if self.indexador is not None:
+            self.indexador.cancelar()
         self.guardar_ajustes()
         self._soltar_teclas_globales()
         super().closeEvent(evento)

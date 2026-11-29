@@ -20,7 +20,7 @@ Copy-Item "$Z\portable\python314._pth", "$Z\portable\LEEME.txt" $P
 
 "Programa..."
 New-Item -ItemType Directory "$P\app" | Out-Null
-Copy-Item "$Z\fuentes\reproductor.py", "$Z\portable\sitecustomize.py" "$P\app\"
+Copy-Item "$Z\fuentes\reproductor.py", "$Z\fuentes\biblioteca.py", "$Z\portable\sitecustomize.py" "$P\app\"
 Copy-Item -Recurse "$Z\fuentes\imagenes" "$P\app\imagenes"
 
 "Bibliotecas..."

@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
@@ -93,11 +94,11 @@ val NEGRO = Color(0xFF0A0A0A)
 val ROJO = Color(0xFFFF0033)
 val ROJO_OSCURO = Color(0xFF330008)
 val TEXTO = Color(0xFFE0E0E0)
-private val BORDE = Color(0xFF3A0010)
-private val BOTON = Color(0xFF1C1C1C)
-private val FONDO_VISOR = Color(0xFF050002)
-private val GRIS = Color(0xFF888888)
-private val Mono = FontFamily.Monospace
+internal val BORDE = Color(0xFF3A0010)
+internal val BOTON = Color(0xFF1C1C1C)
+internal val FONDO_VISOR = Color(0xFF050002)
+internal val GRIS = Color(0xFF888888)
+internal val Mono = FontFamily.Monospace
 
 private val esquema = darkColorScheme(
     primary = ROJO,
@@ -176,6 +177,8 @@ class EstadoVista(val s: ServicioReproduccion) {
 /** Lo que la pantalla le pide a la actividad (selectores de Android, actualización). */
 interface Acciones {
     fun abrir(archivos: Boolean, agregar: Boolean)
+    fun pedirPermisoMusica()
+    fun volverABuscar()
     fun buscarActualizacion()
     fun actualizar()
 }
@@ -229,6 +232,12 @@ private fun Pantalla(s: ServicioReproduccion, ajustes: Ajustes, actualizacion: E
     var aviso by remember { mutableStateOf<Aviso?>(null) }
     var seleccion by remember { mutableStateOf(emptySet<Long>()) }
     var acercaDe by remember { mutableStateOf(false) }
+    var pestana by remember { mutableIntStateOf(ajustes.pestana) }
+    var panelGrande by remember { mutableStateOf(ajustes.panelGrande) }
+    var busqueda by remember { mutableStateOf("") }
+    var escribiendo by remember { mutableStateOf(false) }          // con el buscador activo no hay atajos
+    var verOcultas by remember { mutableStateOf(false) }
+    var ocultarDe by remember { mutableStateOf<String?>(null) }      // carpeta del diálogo «Ocultar»
 
     fun cambiarLista() {
         listaVisible = !listaVisible
@@ -264,7 +273,7 @@ private fun Pantalla(s: ServicioReproduccion, ajustes: Ajustes, actualizacion: E
             .focusable()
             // Las mismas teclas que en la PC (teclado Bluetooth, Chromebook)
             .onPreviewKeyEvent { e ->
-                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (e.type != KeyEventType.KeyDown || escribiendo) return@onPreviewKeyEvent false
                 when (e.key) {
                     Key.Spacebar -> s.alternar()
                     Key.DirectionLeft -> if (e.isCtrlPressed) s.anterior() else s.saltar(-ServicioReproduccion.SALTO_MS)
@@ -284,7 +293,7 @@ private fun Pantalla(s: ServicioReproduccion, ajustes: Ajustes, actualizacion: E
         val horizontal = maxWidth > maxHeight && maxWidth >= 560.dp
         Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 8.dp)) {
             AvisoActualizacion(actualizacion, acciones)
-            Cabecera(acciones, onAcercaDe = { acercaDe = true })
+            Cabecera(acciones, onAcercaDe = { acercaDe = true }, onOcultas = { verOcultas = true })
             Spacer(Modifier.height(8.dp))
 
             val visor = @Composable { compacto: Boolean, modifier: Modifier ->
@@ -302,11 +311,14 @@ private fun Pantalla(s: ServicioReproduccion, ajustes: Ajustes, actualizacion: E
                     grosor = 4.dp,
                 )
             }
-            val controles = @Composable {
+            val botones = @Composable {
                 Controles(
                     onAnterior = ::anterior, onReproducir = ::reproducir, onPausar = ::pausar,
                     onDetener = ::detener, onSiguiente = ::siguiente, acciones = acciones,
                 )
+            }
+            val controles = @Composable {
+                botones()
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     BotonDoll("≡ СПИСОК", Modifier.weight(1f).height(38.dp), marcado = listaVisible, chico = true, onClick = ::cambiarLista)
@@ -330,8 +342,16 @@ private fun Pantalla(s: ServicioReproduccion, ajustes: Ajustes, actualizacion: E
                     Text("$volumen", color = ROJO, fontFamily = Mono, fontSize = 14.sp, modifier = Modifier.width(34.dp))
                 }
             }
-            val lista = @Composable { modifier: Modifier ->
-                ListaTemas(est, seleccion, { seleccion = it }, ::quitarElegidos, acciones, modifier)
+            val lista = @Composable { modifier: Modifier, permitirGrande: Boolean ->
+                Panel(
+                    est = est, acciones = acciones, pestana = pestana,
+                    onPestana = { pestana = it; ajustes.pestana = it; seleccion = emptySet() },
+                    grande = panelGrande && permitirGrande,
+                    onGrande = if (permitirGrande) ({ panelGrande = !panelGrande; ajustes.panelGrande = panelGrande }) else null,
+                    busqueda = busqueda, onBusqueda = { busqueda = it }, onEscribiendo = { escribiendo = it },
+                    seleccion = seleccion, onSeleccion = { seleccion = it }, onQuitar = ::quitarElegidos,
+                    onOcultar = { ocultarDe = it }, modifier = modifier,
+                )
             }
 
             if (horizontal) {
@@ -342,15 +362,21 @@ private fun Pantalla(s: ServicioReproduccion, ajustes: Ajustes, actualizacion: E
                     }
                     Column(Modifier.weight(1f)) {
                         controles()
-                        if (listaVisible) lista(Modifier.weight(1f).padding(top = 6.dp))
+                        if (listaVisible) lista(Modifier.weight(1f).padding(top = 6.dp), false)
                         else Spacer(Modifier.weight(1f))
                     }
                 }
+            } else if (listaVisible && panelGrande) {
+                // Panel agrandado: el visor en una línea y solo los botones principales
+                MiniVisor(est, error, detenido, posicionMostrada)
+                barra()
+                botones()
+                lista(Modifier.weight(1f).padding(top = 6.dp), true)
             } else {
                 visor(listaVisible, if (listaVisible) Modifier else Modifier.weight(1f))
                 barra()
                 controles()
-                if (listaVisible) lista(Modifier.weight(1f).padding(top = 6.dp))
+                if (listaVisible) lista(Modifier.weight(1f).padding(top = 6.dp), true)
             }
             // «/!\» y no «⚠»: el ⚠ sale como emoji amarillo
             Text(
@@ -370,6 +396,8 @@ private fun Pantalla(s: ServicioReproduccion, ajustes: Ajustes, actualizacion: E
             modifier = Modifier.border(1.dp, ROJO, MaterialTheme.shapes.extraLarge),
         )
     }
+    if (verOcultas) DialogoOcultas { verOcultas = false }
+    ocultarDe?.let { carpeta -> DialogoOcultar(carpeta) { ocultarDe = null } }
     if (acercaDe) {
         AlertDialog(
             onDismissRequest = { acercaDe = false },
@@ -391,7 +419,7 @@ private fun Pantalla(s: ServicioReproduccion, ajustes: Ajustes, actualizacion: E
 // ------------------------------------------------------------------- partes de la pantalla
 
 @Composable
-private fun Cabecera(acciones: Acciones?, onAcercaDe: () -> Unit = {}) {
+private fun Cabecera(acciones: Acciones?, onAcercaDe: () -> Unit = {}, onOcultas: () -> Unit = {}) {
     Box(Modifier.fillMaxWidth().padding(top = 6.dp)) {
         Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("[ СИСТЕМА: D011.Mp3 ]", color = ROJO, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 18.sp)
@@ -405,6 +433,9 @@ private fun Cabecera(acciones: Acciones?, onAcercaDe: () -> Unit = {}) {
                     modifier = Modifier.clickable { abierto = true }.padding(horizontal = 8.dp, vertical = 2.dp),
                 )
                 DropdownMenu(expanded = abierto, onDismissRequest = { abierto = false }, modifier = Modifier.border(1.dp, ROJO)) {
+                    ItemMenu("Carpetas ocultas…") { abierto = false; onOcultas() }
+                    ItemMenu("Volver a buscar música") { abierto = false; acciones.volverABuscar() }
+                    HorizontalDivider(color = BORDE)
                     ItemMenu("Buscar actualizaciones") { abierto = false; acciones.buscarActualizacion() }
                     ItemMenu("Acerca de D011") { abierto = false; onAcercaDe() }
                 }
@@ -414,7 +445,7 @@ private fun Cabecera(acciones: Acciones?, onAcercaDe: () -> Unit = {}) {
 }
 
 @Composable
-private fun ItemMenu(texto: String, onClick: () -> Unit) {
+internal fun ItemMenu(texto: String, onClick: () -> Unit) {
     DropdownMenuItem(text = { Text(texto, fontFamily = Mono, color = TEXTO) }, onClick = onClick)
 }
 
@@ -478,7 +509,7 @@ private fun Visor(
 }
 
 @Composable
-private fun Portada(imagen: ImageBitmap?, modifier: Modifier) {
+internal fun Portada(imagen: ImageBitmap?, modifier: Modifier) {
     val m = modifier.background(Color(0xFF050505)).border(1.dp, ROJO).padding(1.dp)
     if (imagen != null) Image(imagen, null, m, contentScale = ContentScale.Fit)
     else Image(painterResource(R.drawable.portada), null, m, contentScale = ContentScale.Fit)
@@ -486,7 +517,7 @@ private fun Portada(imagen: ImageBitmap?, modifier: Modifier) {
 
 /** Las cinco líneas del visor, en ruso como la versión de PC. */
 @Composable
-private fun Pantallita(est: EstadoVista, error: String?, detenido: Boolean, posicion: Long) {
+internal fun Pantallita(est: EstadoVista, error: String?, detenido: Boolean, posicion: Long) {
     val lineas: List<String>
     val color: Color
     if (est.filas.isEmpty()) {
@@ -605,8 +636,8 @@ private fun Controles(
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ListaTemas(
-    est: EstadoVista, seleccion: Set<Long>, onSeleccion: (Set<Long>) -> Unit, onQuitar: () -> Unit,
+internal fun ListaTemas(
+    est: EstadoVista, busqueda: String, seleccion: Set<Long>, onSeleccion: (Set<Long>) -> Unit, onQuitar: () -> Unit,
     acciones: Acciones, modifier: Modifier,
 ) {
     val contexto = LocalContext.current
@@ -615,15 +646,24 @@ private fun ListaTemas(
     var desplazamiento by remember { mutableFloatStateOf(0f) }
     var altoFila by remember { mutableIntStateOf(1) }
     val seleccionando = seleccion.isNotEmpty()
+    val buscando = busqueda.isNotBlank()
+    // Con el buscador, solo los temas que coinciden (y sin arrastrar: el orden es el de la cola)
+    val filas = if (!buscando) est.filas.withIndex().toList() else {
+        val palabras = Indice.normalizar(busqueda).split(' ').filter { it.isNotBlank() }
+        est.filas.withIndex().filter { f ->
+            val texto = Indice.normalizar(Etiquetas.texto(f.value.tema) + " " + f.value.tema.nombre)
+            palabras.all { it in texto }
+        }
+    }
 
     // Que el tema que suena quede a la vista
     LaunchedEffect(est.indice, est.filas.size) {
         val visibles = estado.layoutInfo.visibleItemsInfo.map { it.index }
-        if (est.filas.isNotEmpty() && arrastrando == null && est.indice !in visibles.dropLast(1))
+        if (!buscando && est.filas.isNotEmpty() && arrastrando == null && est.indice !in visibles.dropLast(1))
             estado.scrollToItem(maxOf(0, est.indice - 2))
     }
 
-    Column(modifier.fillMaxWidth().background(FONDO_VISOR).border(1.dp, BORDE)) {
+    Column(modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().background(ROJO_OSCURO).padding(start = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -661,7 +701,9 @@ private fun ListaTemas(
             )
         }
         LazyColumn(state = estado, modifier = Modifier.fillMaxWidth().weight(1f)) {
-            itemsIndexed(est.filas, key = { _, f -> f.clave }) { i, fila ->
+            items(filas, key = { it.value.clave }) { iv ->
+                val i = iv.index
+                val fila = iv.value
                 LaunchedEffect(fila.tema.uri) { Etiquetas.asegurar(contexto, fila.tema.uri) }
                 val actual = i == est.indice
                 val elegido = fila.clave in seleccion
@@ -689,7 +731,7 @@ private fun ListaTemas(
                         fontFamily = Mono, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f).padding(vertical = 9.dp),
                     )
-                    Text(
+                    if (!buscando) Text(
                         "≡", color = Color(0xFF884455), fontSize = 18.sp,
                         modifier = Modifier
                             .pointerInput(fila.clave) {

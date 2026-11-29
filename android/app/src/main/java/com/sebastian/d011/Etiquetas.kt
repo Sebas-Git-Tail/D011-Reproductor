@@ -19,6 +19,11 @@ object Etiquetas {
 
     suspend fun asegurar(contexto: Context, uri: String) {
         if (uri in leidas) return
+        // Si está en la biblioteca, Android ya leyó las etiquetas
+        Biblioteca.buscarPorUri(uri)?.let {
+            leidas[uri] = Datos(it.titulo, it.artista)
+            return
+        }
         val datos = withContext(hilos) { leer(contexto, uri) }
         leidas[uri] = datos
     }

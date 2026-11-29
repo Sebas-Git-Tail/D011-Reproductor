@@ -1,5 +1,25 @@
 # Novedades
 
+## 1.3.0 (28/11/2026) — biblioteca
+
+- Biblioteca con pestañas, en Android y en Windows: ОЧЕРЕДЬ (la cola de siempre), ТРЕКИ (todas
+  las canciones), АЛЬБОМЫ, АРТИСТЫ y ПАПКИ (cada carpeta donde haya música).
+- Encuentra la música sola: en Android, toda la que tiene el celular (pide el permiso de «Música
+  y audio»); en Windows, la de la carpeta del usuario y la de los otros discos y pendrives. Se
+  puede sumar otra carpeta desde ⋮ → «Buscar música también en…».
+- Buscador arriba de las pestañas: busca por título, artista, álbum, archivo o carpeta, sin
+  importar tildes ni mayúsculas (en Windows, Ctrl+F; Esc lo borra).
+- Carpetas ocultas (lista negra): mantener apretada una canción o carpeta (clic derecho en
+  Windows) → «Ocultar carpeta…» y elegir qué nivel ocultar, con sus subcarpetas. Las notas de voz
+  de WhatsApp arrancan ocultas. Se vuelven a mostrar desde «Carpetas ocultas…».
+- Tocar una canción (doble clic en Windows) reproduce la lista que se ve desde ahí. En álbumes,
+  artistas y carpetas: «▶ TODO» y «+ COLA».
+- «Reproducir después»: pone canciones justo detrás de la que suena (también con aleatorio).
+- Android: botón ⤢ para agrandar el panel (el visor queda en una línea).
+- Windows: «Abrir la carpeta» en el menú de cada canción y carpeta; la biblioteca se guarda y la
+  próxima vez aparece enseguida mientras se vuelve a buscar.
+- El panel arranca abierto.
+
 ## 1.2.0 (28/11/2026) — versión para Android
 
 - D011 para Android, hecho en Kotlin: el mismo visor, los mismos botones en ruso, la carátula, las
