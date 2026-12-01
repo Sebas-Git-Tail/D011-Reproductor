@@ -53,8 +53,10 @@ import threading
 from array import array
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QSettings, QStandardPaths, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSettings, QStandardPaths, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import (
+    QColor, QDesktopServices, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut,
+)
 from PySide6.QtMultimedia import QAudioFormat, QAudioOutput, QMediaMetaData, QMediaPlayer
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -105,7 +107,7 @@ except ImportError:
     mutagen = None
 
 NOMBRE_APP = "D011"
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 EXTENSIONES_IMAGEN = (".png", ".jpg", ".jpeg", ".webp")
 EXTENSIONES_AUDIO = ("mp3", "wav", "flac", "ogg", "opus", "m4a", "aac", "wma")
 TAM_PORTADA = 110
@@ -133,6 +135,31 @@ CREDITOS = (
     "Imagen de interfaz: dummblyx\n"
     "Ícono: pin de destructorrobo\n\n"
     "*Nota: no tenemos nada que ver con Glitch Productions."
+)
+
+# Introducción: la primera vez, Doll señala cada control y explica qué hace (los botones están en
+# ruso y no todos entienden los símbolos; lo pidieron en el Discord el 01/12). Cada paso: qué partes
+# de la ventana se iluminan y el texto. Los pasos cuyas partes no se ven (p. ej. el panel cerrado)
+# se saltan. Android tiene los mismos pasos en Intro.kt, con «tocar» en vez de «clic».
+PASOS_INTRO = (
+    ((), "Привет. Soy Doll.\n\nLos botones de este reproductor están en ruso, así que te los voy a "
+         "explicar una sola vez. Presta atención."),
+    (("abrir",), "[+] ТРЕКИ = pistas.\n\nAquí abres canciones o una carpeta entera, o las agregas a la "
+                 "lista. También puedes arrastrar archivos a la ventana."),
+    (("reproducir", "pausa", "stop"), "▶ ИГРАТЬ = reproducir\n❚❚ ПАУЗА = pausa\n■ СТОП = detener "
+                                      "(vuelve al principio)\n\nLa barra espaciadora también pausa y sigue."),
+    (("anterior", "siguiente"), "<< ПРЕД = canción anterior\n>> СЛЕД = canción siguiente\n\n"
+                                "Con Ctrl+← y Ctrl+→ también."),
+    (("barra",), "Esta barra es el tiempo de la canción: haz clic o arrastra para ir a otra parte.\n\n"
+                 "← y → adelantan o atrasan 5 segundos."),
+    (("lista", "aleatorio", "repetir"), "≡ СПИСОК = muestra u oculta la lista\n⤨ СЛУЧ = aleatorio\n"
+                                        "↻ = repetir: ВЫКЛ (no), ВСЕ (toda la lista) u ОДИН (una sola)"),
+    (("volumen",), "◁)) es el volumen. También con ↑ y ↓."),
+    (("panel",), "Aquí está tu música:\nОЧЕРЕДЬ = cola · ТРЕКИ = canciones · АЛЬБОМЫ = álbumes · "
+                 "АРТИСТЫ = artistas · ПАПКИ = carpetas\n\nПОИСК = buscar. Doble clic reproduce; "
+                 "clic derecho, más opciones."),
+    (("menu",), "Si te olvidas de algo, esta introducción queda en ⋮, junto con los créditos.\n\n"
+                "Конец. Ahora sí: a escuchar música."),
 )
 
 ESTILO = f"""
@@ -185,6 +212,12 @@ QMenu::item {{ padding: 4px 18px; }}
 QMenu::item:selected {{ background: {ROJO}; color: #ffffff; }}
 QToolTip {{ background: #111111; color: {TEXTO}; border: 1px solid {ROJO}; }}
 QLabel#pie {{ color: {ROJO}; font-size: 8pt; font-style: italic; }}
+QFrame#introTarjeta {{ background: rgba(5, 0, 2, 240); border: 1px solid {ROJO}; }}
+QFrame#introTarjeta QLabel {{ background: transparent; border: none; }}
+QLabel#introNombre {{ color: {ROJO}; font-size: 12pt; font-weight: bold; }}
+QLabel#introPaso {{ color: #888888; font-size: 9pt; }}
+QLabel#introTexto {{ font-size: 10pt; }}
+QFrame#introTarjeta QLabel#introAvatar {{ border: 1px solid {ROJO}; background: #050505; }}
 QTabWidget::pane {{ border: 1px solid #3a0010; background: {FONDO_PANEL}; top: -1px; }}
 QTabBar::tab {{
     background: #120004; color: #888888; padding: 5px 10px; border: 1px solid #3a0010;
@@ -580,6 +613,225 @@ class DialogoOcultas(QDialog):
         self._llenar()
 
 
+class IntroDoll(QWidget):
+    """
+    La introducción: tapa la ventana con un velo oscuro, deja a la vista (con borde rojo) los
+    controles del paso y, al lado, la tarjeta de Doll con la explicación, que se escribe de a poco.
+    Siguiente: botón, Enter, Espacio, → o clic en cualquier lado. Esc la cierra.
+    """
+
+    MARGEN = 6          # aire alrededor de lo que se ilumina
+    ANCHO_TARJETA = 430
+
+    def __init__(self, ventana, pasos, avatar, al_terminar):
+        super().__init__(ventana)
+        self.ventana = ventana
+        self.pasos = pasos              # [(lista de widgets, texto)]
+        self.al_terminar = al_terminar
+        self.paso = -1
+        self.texto_completo = ""
+        self.letras = 0
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setCursor(Qt.CursorShape.ArrowCursor)
+
+        self.tarjeta = QFrame(self, objectName="introTarjeta")
+        capa = QVBoxLayout(self.tarjeta)
+        capa.setContentsMargins(12, 10, 12, 10)
+        capa.setSpacing(8)
+        arriba = QHBoxLayout()
+        arriba.setSpacing(10)
+        self.avatar = QLabel(objectName="introAvatar")
+        self.avatar.setFixedSize(58, 58)
+        self.avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        if not avatar.isNull():
+            self.avatar.setPixmap(avatar.scaled(
+                56, 56, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+        else:
+            self.avatar.setText("D011")
+        columna = QVBoxLayout()
+        columna.setSpacing(0)
+        columna.addWidget(QLabel("DOLL", objectName="introNombre"))
+        self.etiqueta_paso = QLabel(objectName="introPaso")
+        columna.addWidget(self.etiqueta_paso)
+        columna.addStretch()
+        arriba.addWidget(self.avatar, 0, Qt.AlignmentFlag.AlignTop)
+        arriba.addLayout(columna, 1)
+        capa.addLayout(arriba)
+        self.texto = QLabel(objectName="introTexto")
+        self.texto.setWordWrap(True)
+        self.texto.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        capa.addWidget(self.texto, 1)
+        botones = QHBoxLayout()
+        botones.setSpacing(6)
+        self.boton_saltar = self._boton("SALTAR", self.terminar)
+        self.boton_atras = self._boton("‹ ATRÁS", lambda: self.ir(self.paso - 1))
+        self.boton_siguiente = self._boton("SIGUIENTE ›", self.siguiente)
+        botones.addWidget(self.boton_saltar)
+        botones.addStretch()
+        botones.addWidget(self.boton_atras)
+        botones.addWidget(self.boton_siguiente)
+        capa.addLayout(botones)
+
+        self._maquina = QTimer(self, interval=14)
+        self._maquina.timeout.connect(self._escribir)
+        ventana.installEventFilter(self)
+        self.setGeometry(ventana.rect())
+
+    def _boton(self, texto, accion):
+        boton = QPushButton(texto, objectName="chico")
+        boton.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        boton.setCursor(Qt.CursorShape.PointingHandCursor)
+        boton.clicked.connect(accion)
+        return boton
+
+    # --------------------------------------------------------------- pasos
+
+    def empezar(self):
+        self.show()
+        self.raise_()
+        self.setFocus()
+        self.ir(0)
+
+    def ir(self, paso):
+        if not 0 <= paso < len(self.pasos):
+            return
+        self.paso = paso
+        self.texto_completo = self.pasos[paso][1]
+        self.etiqueta_paso.setText(f"ПОМОЩЬ · {paso + 1:02d}/{len(self.pasos):02d}")
+        self.boton_atras.setEnabled(paso > 0)
+        self.boton_siguiente.setText("ENTENDIDO" if paso == len(self.pasos) - 1 else "SIGUIENTE ›")
+        self.letras = 0
+        self._acomodar()
+        self.texto.setText("")
+        self._maquina.start()
+
+    def siguiente(self):
+        if self.letras < len(self.texto_completo):   # primero termina de escribir
+            self._completar()
+        elif self.paso < len(self.pasos) - 1:
+            self.ir(self.paso + 1)
+        else:
+            self.terminar()
+
+    def terminar(self):
+        self._maquina.stop()
+        self.ventana.removeEventFilter(self)
+        self.hide()
+        self.deleteLater()
+        self.al_terminar()
+
+    def _escribir(self):
+        self.letras = min(len(self.texto_completo), self.letras + 2)
+        self.texto.setText(self.texto_completo[: self.letras])
+        if self.letras >= len(self.texto_completo):
+            self._maquina.stop()
+
+    def _completar(self):
+        self.letras = len(self.texto_completo)
+        self.texto.setText(self.texto_completo)
+        self._maquina.stop()
+
+    # ------------------------------------------------------- dónde va cada cosa
+
+    def zona(self):
+        """Rectángulo (en la ventana) que se ilumina en este paso, o None si no hay nada que señalar."""
+        if self.paso < 0:
+            return None
+        rect = QRect()
+        for w in self.pasos[self.paso][0]:
+            if w.isVisible():
+                rect = rect.united(QRect(w.mapTo(self.ventana, QPoint(0, 0)), w.size()))
+        if rect.isNull():
+            return None
+        m = self.MARGEN
+        return rect.adjusted(-m, -m, m, m)
+
+    def _acomodar(self):
+        """Ubica la tarjeta debajo de la zona si entra; si no, arriba; si no, en el medio."""
+        self.setGeometry(self.ventana.rect())
+        ancho = min(self.ANCHO_TARJETA, self.width() - 24)
+        # El alto, con el texto entero (así no salta mientras se escribe)
+        self.texto.setText(self.texto_completo)
+        alto = self.tarjeta.layout().heightForWidth(ancho)
+        if alto <= 0:
+            alto = self.tarjeta.sizeHint().height()
+        self.texto.setText(self.texto_completo[: self.letras])
+        self.tarjeta.setFixedSize(ancho, alto)
+        zona = self.zona()
+        separacion = 12
+        if zona is None:
+            x = (self.width() - ancho) // 2
+            y = (self.height() - alto) // 2
+        else:
+            x = max(12, min(zona.center().x() - ancho // 2, self.width() - ancho - 12))
+            if zona.bottom() + separacion + alto <= self.height() - 8:
+                y = zona.bottom() + separacion
+            elif zona.top() - separacion - alto >= 8:
+                y = zona.top() - separacion - alto
+            else:   # la zona es muy alta (el panel): la tarjeta va encima, abajo de todo
+                y = self.height() - alto - 12
+        y = max(8, y)   # en una ventana muy baja, que al menos se vea el principio
+        self.tarjeta.move(x, y)
+        self.update()
+
+    def eventFilter(self, objeto, evento):
+        if objeto is self.ventana and evento.type() == QEvent.Type.Resize and self.paso >= 0:
+            self._acomodar()
+        return False
+
+    def paintEvent(self, evento):
+        pintor = QPainter(self)
+        pintor.setRenderHint(QPainter.RenderHint.Antialiasing)
+        velo = QPainterPath()
+        velo.addRect(self.rect().toRectF())
+        zona = self.zona()
+        if zona is not None:
+            hueco = QPainterPath()
+            hueco.addRect(zona.toRectF())
+            velo = velo.subtracted(hueco)
+        pintor.fillPath(velo, QColor(0, 0, 0, 200))
+        if zona is not None:
+            pintor.setPen(QPen(QColor(ROJO), 2))
+            pintor.drawRect(zona)
+        pintor.end()
+
+    # -------------------------------------------------------- mouse y teclado
+
+    def mousePressEvent(self, evento):
+        evento.accept()     # que no llegue a lo de abajo
+
+    def mouseReleaseEvent(self, evento):
+        evento.accept()
+        if evento.button() == Qt.MouseButton.LeftButton:
+            self.siguiente()
+
+    def wheelEvent(self, evento):
+        evento.accept()
+
+    TECLAS = {
+        Qt.Key.Key_Return: "siguiente", Qt.Key.Key_Enter: "siguiente", Qt.Key.Key_Space: "siguiente",
+        Qt.Key.Key_Right: "siguiente", Qt.Key.Key_Left: "atras", Qt.Key.Key_Backspace: "atras",
+        Qt.Key.Key_Escape: "terminar",
+    }
+
+    def event(self, evento):
+        # Los atajos de la ventana (Espacio, ←, →, Esc…) no deben actuar mientras se ve la introducción
+        if evento.type() == QEvent.Type.ShortcutOverride:
+            evento.accept()
+            return True
+        return super().event(evento)
+
+    def keyPressEvent(self, evento):
+        que = self.TECLAS.get(evento.key())
+        if que == "siguiente":
+            self.siguiente()
+        elif que == "atras":
+            self.ir(self.paso - 1)
+        elif que == "terminar":
+            self.terminar()
+        evento.accept()
+
+
 class ReproductorDoll(QWidget):
     def __init__(self):
         super().__init__()
@@ -711,13 +963,14 @@ class ReproductorDoll(QWidget):
         controles.setSpacing(6)
         controles.addStretch()
         self.boton_abrir = self._boton("[+]\nТРЕКИ", self._menu_abrir, "Abrir o agregar archivos y carpetas (Ctrl+O)")
+        self.boton_anterior = self._boton("<<\nПРЕД", lambda: self.anterior(), "Tema anterior (Ctrl+←)")
+        self.boton_reproducir = self._boton("▶\nИГРАТЬ", lambda: self.reproducir(), "Reproducir")
+        self.boton_pausa = self._boton("❚❚\nПАУЗА", lambda: self.pausar(), "Pausa (Espacio)")
+        self.boton_stop = self._boton("■\nСТОП", lambda: self.detener(), "Detener")
+        self.boton_siguiente = self._boton(">>\nСЛЕД", lambda: self.siguiente(), "Tema siguiente (Ctrl+→)")
         for boton in (
-            self._boton("<<\nПРЕД", lambda: self.anterior(), "Tema anterior (Ctrl+←)"),
-            self._boton("▶\nИГРАТЬ", lambda: self.reproducir(), "Reproducir"),
-            self._boton("❚❚\nПАУЗА", lambda: self.pausar(), "Pausa (Espacio)"),
-            self._boton("■\nСТОП", lambda: self.detener(), "Detener"),
-            self._boton(">>\nСЛЕД", lambda: self.siguiente(), "Tema siguiente (Ctrl+→)"),
-            self.boton_abrir,
+            self.boton_anterior, self.boton_reproducir, self.boton_pausa,
+            self.boton_stop, self.boton_siguiente, self.boton_abrir,
         ):
             boton.setMinimumSize(70, 46)
             controles.addWidget(boton)
@@ -735,7 +988,7 @@ class ReproductorDoll(QWidget):
             boton.setMinimumHeight(28)
             fila.addWidget(boton)
         fila.addStretch()
-        etiqueta_volumen = QLabel("◁))", objectName="etiquetaVolumen")
+        self.etiqueta_volumen = etiqueta_volumen = QLabel("◁))", objectName="etiquetaVolumen")
         etiqueta_volumen.setToolTip("Volumen (↑ / ↓)")
         self.volumen = QSlider(Qt.Orientation.Horizontal)
         self.volumen.setRange(0, 100)
@@ -1064,11 +1317,12 @@ class ReproductorDoll(QWidget):
         self._actualizar_visor()
 
     def dragEnterEvent(self, evento):
-        if evento.mimeData().hasUrls():
+        # Con la introducción abierta no se sueltan archivos (sonarían por debajo del velo)
+        if evento.mimeData().hasUrls() and getattr(self, "intro", None) is None:
             evento.acceptProposedAction()
 
     def dragMoveEvent(self, evento):
-        if evento.mimeData().hasUrls():
+        if evento.mimeData().hasUrls() and getattr(self, "intro", None) is None:
             evento.acceptProposedAction()
 
     def dropEvent(self, evento):
@@ -1606,8 +1860,49 @@ class ReproductorDoll(QWidget):
 
     def _menu_general(self):
         menu = QMenu(self)
+        menu.addAction("Ver la introducción", self.mostrar_intro)
         menu.addAction("Acerca de D011", self.acerca_de)
         menu.exec(self.boton_menu.mapToGlobal(self.boton_menu.rect().bottomLeft()))
+
+    def _partes_intro(self):
+        """Los widgets que señala cada clave de PASOS_INTRO."""
+        return {
+            "abrir": [self.boton_abrir],
+            "reproducir": [self.boton_reproducir],
+            "pausa": [self.boton_pausa],
+            "stop": [self.boton_stop],
+            "anterior": [self.boton_anterior],
+            "siguiente": [self.boton_siguiente],
+            "barra": [self.barra],
+            "lista": [self.boton_lista],
+            "aleatorio": [self.boton_aleatorio],
+            "repetir": [self.boton_repetir],
+            "volumen": [self.etiqueta_volumen, self.volumen, self.valor_volumen],
+            "panel": [self.panel],
+            "menu": [self.boton_menu],
+        }
+
+    def mostrar_intro(self):
+        if getattr(self, "intro", None) is not None:
+            return
+        partes = self._partes_intro()
+        pasos = []
+        for claves, texto in PASOS_INTRO:
+            widgets = [w for clave in claves for w in partes[clave]]
+            # Lo que no está a la vista (el panel cerrado) no se explica
+            if not claves or any(w.isVisible() for w in widgets):
+                pasos.append((widgets, texto))
+        avatar = buscar_imagen("icono") or buscar_imagen("portada")
+        self.intro = IntroDoll(self, pasos, QPixmap(str(avatar)) if avatar else QPixmap(), self._intro_terminada)
+        self.intro.empezar()
+
+    def _intro_terminada(self):
+        self.intro = None
+        self._ajustes().setValue("intro_vista", True)
+        self.setFocus()
+
+    def intro_pendiente(self):
+        return not self._ajustes().value("intro_vista", False, type=bool)
 
     def acerca_de(self):
         caja = QMessageBox(self)
@@ -1833,6 +2128,9 @@ def ejecutar(argv):
         ventana.cargar_rutas(rutas)
     else:
         ventana.restaurar_lista()
+    # La primera vez (también al actualizar desde una versión sin introducción), Doll explica los botones
+    if ventana.intro_pendiente():
+        QTimer.singleShot(300, ventana.mostrar_intro)
     return app.exec()
 
 

@@ -16,8 +16,8 @@ android {
         targetSdk = 36
         // La versión sale de acá (Compilar-para-Android.sh la usa para el nombre del APK).
         // versionCode = mayor*10000 + menor*100 + parche
-        versionCode = 10400
-        versionName = "1.4.0"
+        versionCode = 10500
+        versionName = "1.5.0"
     }
 
     buildTypes {

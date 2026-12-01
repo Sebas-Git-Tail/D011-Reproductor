@@ -1,5 +1,17 @@
 # Novedades
 
+## 1.5.0 (01/12/2026) — introducción de Doll
+
+- La primera vez que se abre (también al actualizar), Doll explica los botones uno por uno, en
+  Android y en Windows: oscurece la pantalla, deja a la vista el control del que habla, con
+  borde rojo, y al lado aparece su cuadro con la traducción del ruso y qué hace cada uno
+  (ТРЕКИ, ИГРАТЬ, ПАУЗА, СТОП, ПРЕД/СЛЕД, la barra de tiempo, СПИСОК, СЛУЧ, repetir, volumen,
+  las pestañas de la biblioteca y ⋮).
+- Botones «‹ ATRÁS», «SIGUIENTE ›» y «SALTAR»; tocar en cualquier lado también sigue. En
+  Windows, además, Enter/Espacio/→ siguen, ← vuelve y Esc la cierra. En Android, «atrás» la
+  cierra.
+- Se puede volver a ver cuando se quiera desde ⋮ → «Ver la introducción».
+
 ## 1.4.0 (30/11/2026) — fondo de Doll
 
 - Imagen de Doll de fondo en toda la ventana, en Android y en Windows. Va apagada y detrás de los

@@ -38,6 +38,11 @@ class Ajustes(contexto: Context) {
         get() = p.getBoolean("ocultas_iniciales", false)
         set(v) = p.edit { putBoolean("ocultas_iniciales", v) }
 
+    /** Ya se vio (o se saltó) la introducción de Doll: no vuelve a salir sola. */
+    var introVista: Boolean
+        get() = p.getBoolean("intro_vista", false)
+        set(v) = p.edit { putBoolean("intro_vista", v) }
+
     var aleatorio: Boolean
         get() = p.getBoolean("aleatorio", false)
         set(v) = p.edit { putBoolean("aleatorio", v) }

@@ -17,6 +17,8 @@ Android en Kotlin (ver «Android»).
 - Arrastrar canciones o carpetas a la ventana (con Ctrl, o soltándolas sobre la lista, se agregan).
 - Recuerda la lista, el tema, el punto donde iba, el volumen y los modos.
 - Si un archivo está dañado, lo avisa y pasa al siguiente.
+- La primera vez, Doll explica qué hace cada botón (están en ruso); se vuelve a ver desde ⋮ →
+  «Ver la introducción».
 
 ## Teclas
 

@@ -273,6 +273,31 @@ w3 = r.ReproductorDoll()
 ok(len(w3.canciones) == 6, "la segunda vez la biblioteca aparece enseguida (de la caché)")
 w3.player.stop()
 
+# Introducción de Doll: pendiente la primera vez, tapa los atajos, se puede ir y volver, y se recuerda
+ok(w3.intro_pendiente(), "la introducción está pendiente la primera vez")
+w3.show(); QTest.qWaitForWindowExposed(w3)
+w3._mostrar_lista(True); w3.mostrar_intro(); QTest.qWait(50)
+intro = w3.intro
+ok(intro is not None and len(intro.pasos) == len(r.PASOS_INTRO), f"la introducción tiene todos los pasos ({len(intro.pasos)})")
+volumen_antes = w3.volumen.value()
+QTest.keyClick(intro, Qt.Key.Key_Space); QTest.keyClick(intro, Qt.Key.Key_Up); QTest.qWait(50)
+ok(w3.player.playbackState() != Est.PlayingState and w3.volumen.value() == volumen_antes,
+   "con la introducción abierta, Espacio y ↑ no tocan el reproductor")
+QTest.keyClick(intro, Qt.Key.Key_Return); QTest.qWait(30)
+QTest.keyClick(intro, Qt.Key.Key_Space); QTest.qWait(30)   # termina de escribir el paso 2
+zona = intro.zona()
+abrir = r.QRect(w3.boton_abrir.mapTo(w3, r.QPoint(0, 0)), w3.boton_abrir.size())
+ok(intro.paso == 1 and zona is not None and zona.contains(abrir) and intro.texto.text() == r.PASOS_INTRO[1][1],
+   "el paso 2 ilumina [+] ТРЕКИ con su texto entero")
+ok(not intro.tarjeta.geometry().intersects(zona), "la tarjeta no tapa lo que explica")
+QTest.keyClick(intro, Qt.Key.Key_Left); QTest.qWait(30)
+ok(intro.paso == 0, "← vuelve al paso anterior")
+QTest.keyClick(intro, Qt.Key.Key_Escape); QTest.qWait(50)
+ok(w3.intro is None and not w3.intro_pendiente(), "Esc la cierra y no vuelve a salir sola")
+w3._mostrar_lista(False); w3.mostrar_intro(); QTest.qWait(30)
+ok(len(w3.intro.pasos) == len(r.PASOS_INTRO) - 1, "con el panel cerrado se salta el paso del panel")
+w3.intro.terminar(); w3.hide()
+
 # captura con la lista abierta y sonando (en silencio)
 if CAPTURA:
     w2.volumen.setValue(0); w2.player.play(); QTest.qWait(1500)

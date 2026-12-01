@@ -254,6 +254,9 @@ private fun Pantalla(s: ServicioReproduccion, ajustes: Ajustes, actualizacion: E
     var escribiendo by remember { mutableStateOf(false) }          // con el buscador activo no hay atajos
     var verOcultas by remember { mutableStateOf(false) }
     var ocultarDe by remember { mutableStateOf<String?>(null) }      // carpeta del diálogo «Ocultar»
+    // La introducción de Doll: sola la primera vez (también al actualizar), después desde ⋮
+    val marcas = remember { MarcasIntro() }
+    var intro by remember { mutableStateOf(!ajustes.introVista) }
 
     fun cambiarLista() {
         listaVisible = !listaVisible
@@ -289,7 +292,7 @@ private fun Pantalla(s: ServicioReproduccion, ajustes: Ajustes, actualizacion: E
             .focusable()
             // Las mismas teclas que en la PC (teclado Bluetooth, Chromebook)
             .onPreviewKeyEvent { e ->
-                if (e.type != KeyEventType.KeyDown || escribiendo) return@onPreviewKeyEvent false
+                if (e.type != KeyEventType.KeyDown || escribiendo || intro) return@onPreviewKeyEvent false
                 when (e.key) {
                     Key.Spacebar -> s.alternar()
                     Key.DirectionLeft -> if (e.isCtrlPressed) s.anterior() else s.saltar(-ServicioReproduccion.SALTO_MS)
@@ -309,7 +312,7 @@ private fun Pantalla(s: ServicioReproduccion, ajustes: Ajustes, actualizacion: E
         val horizontal = maxWidth > maxHeight && maxWidth >= 560.dp
         Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 8.dp)) {
             AvisoActualizacion(actualizacion, acciones)
-            Cabecera(acciones, onAcercaDe = { acercaDe = true }, onOcultas = { verOcultas = true })
+            Cabecera(acciones, onAcercaDe = { acercaDe = true }, onOcultas = { verOcultas = true }, onIntro = { intro = true }, marcas = marcas)
             Spacer(Modifier.height(8.dp))
 
             val visor = @Composable { compacto: Boolean, modifier: Modifier ->
@@ -323,30 +326,30 @@ private fun Pantalla(s: ServicioReproduccion, ajustes: Ajustes, actualizacion: E
                         if (est.duracion > 0) s.irAPosicion((it * est.duracion).toLong())
                         arrastre = null
                     },
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).marcaIntro(marcas, "barra"),
                     grosor = 4.dp,
                 )
             }
             val botones = @Composable {
                 Controles(
                     onAnterior = ::anterior, onReproducir = ::reproducir, onPausar = ::pausar,
-                    onDetener = ::detener, onSiguiente = ::siguiente, acciones = acciones,
+                    onDetener = ::detener, onSiguiente = ::siguiente, acciones = acciones, marcas = marcas,
                 )
             }
             val controles = @Composable {
                 botones()
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    BotonDoll("≡ СПИСОК", Modifier.weight(1f).height(38.dp), marcado = listaVisible, chico = true, onClick = ::cambiarLista)
-                    BotonDoll("⤨ СЛУЧ", Modifier.weight(1f).height(38.dp), marcado = est.aleatorio, chico = true, onClick = s::cambiarAleatorio)
+                    BotonDoll("≡ СПИСОК", Modifier.weight(1f).height(38.dp).marcaIntro(marcas, "lista"), marcado = listaVisible, chico = true, onClick = ::cambiarLista)
+                    BotonDoll("⤨ СЛУЧ", Modifier.weight(1f).height(38.dp).marcaIntro(marcas, "aleatorio"), marcado = est.aleatorio, chico = true, onClick = s::cambiarAleatorio)
                     val repetir = when (est.repetir) {
                         Player.REPEAT_MODE_ALL -> "↻ ВСЕ"
                         Player.REPEAT_MODE_ONE -> "↻ ОДИН"
                         else -> "↻ ВЫКЛ"
                     }
-                    BotonDoll(repetir, Modifier.weight(1f).height(38.dp), marcado = est.repetir != Player.REPEAT_MODE_OFF, chico = true, onClick = s::cambiarRepetir)
+                    BotonDoll(repetir, Modifier.weight(1f).height(38.dp).marcaIntro(marcas, "repetir"), marcado = est.repetir != Player.REPEAT_MODE_OFF, chico = true, onClick = s::cambiarRepetir)
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp).marcaIntro(marcas, "volumen")) {
                     Text("◁))", color = TEXTO, fontFamily = Mono, fontSize = 15.sp)
                     BarraDoll(
                         fraccion = volumen / 100f,
@@ -366,7 +369,7 @@ private fun Pantalla(s: ServicioReproduccion, ajustes: Ajustes, actualizacion: E
                     onGrande = if (permitirGrande) ({ panelGrande = !panelGrande; ajustes.panelGrande = panelGrande }) else null,
                     busqueda = busqueda, onBusqueda = { busqueda = it }, onEscribiendo = { escribiendo = it },
                     seleccion = seleccion, onSeleccion = { seleccion = it }, onQuitar = ::quitarElegidos,
-                    onOcultar = { ocultarDe = it }, modifier = modifier,
+                    onOcultar = { ocultarDe = it }, modifier = modifier.marcaIntro(marcas, "panel"),
                 )
             }
 
@@ -400,6 +403,11 @@ private fun Pantalla(s: ServicioReproduccion, ajustes: Ajustes, actualizacion: E
                 color = ROJO, fontFamily = Mono, fontSize = 10.sp, fontStyle = FontStyle.Italic,
                 textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
             )
+        }
+        if (intro) Intro(marcas) {
+            intro = false
+            ajustes.introVista = true
+            foco.requestFocus()
         }
     }
 
@@ -439,7 +447,10 @@ private fun Pantalla(s: ServicioReproduccion, ajustes: Ajustes, actualizacion: E
 // ------------------------------------------------------------------- partes de la pantalla
 
 @Composable
-private fun Cabecera(acciones: Acciones?, onAcercaDe: () -> Unit = {}, onOcultas: () -> Unit = {}) {
+private fun Cabecera(
+    acciones: Acciones?, onAcercaDe: () -> Unit = {}, onOcultas: () -> Unit = {}, onIntro: () -> Unit = {},
+    marcas: MarcasIntro? = null,
+) {
     Box(Modifier.fillMaxWidth().padding(top = 6.dp)) {
         Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("[ СИСТЕМА: D011.Mp3 ]", color = ROJO, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 18.sp)
@@ -450,13 +461,15 @@ private fun Cabecera(acciones: Acciones?, onAcercaDe: () -> Unit = {}, onOcultas
             Box(Modifier.align(Alignment.CenterEnd)) {
                 Text(
                     "⋮", color = ROJO, fontSize = 24.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable { abierto = true }.padding(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = (if (marcas != null) Modifier.marcaIntro(marcas, "menu") else Modifier)
+                        .clickable { abierto = true }.padding(horizontal = 8.dp, vertical = 2.dp),
                 )
                 DropdownMenu(expanded = abierto, onDismissRequest = { abierto = false }, modifier = Modifier.border(1.dp, ROJO)) {
                     ItemMenu("Carpetas ocultas…") { abierto = false; onOcultas() }
                     ItemMenu("Volver a buscar música") { abierto = false; acciones.volverABuscar() }
                     HorizontalDivider(color = BORDE)
                     ItemMenu("Buscar actualizaciones") { abierto = false; acciones.buscarActualizacion() }
+                    ItemMenu("Ver la introducción") { abierto = false; onIntro() }
                     ItemMenu("Acerca de D011") { abierto = false; onAcercaDe() }
                 }
             }
@@ -627,17 +640,17 @@ private fun Barras(activo: Boolean, modifier: Modifier) {
 @Composable
 private fun Controles(
     onAnterior: () -> Unit, onReproducir: () -> Unit, onPausar: () -> Unit,
-    onDetener: () -> Unit, onSiguiente: () -> Unit, acciones: Acciones,
+    onDetener: () -> Unit, onSiguiente: () -> Unit, acciones: Acciones, marcas: MarcasIntro,
 ) {
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         val m = Modifier.weight(1f).height(54.dp)
-        BotonDoll("<<\nПРЕД", m, onClick = onAnterior)
-        BotonDoll("▶\nИГРАТЬ", m, onClick = onReproducir)
-        BotonDoll("❚❚\nПАУЗА", m, onClick = onPausar)
-        BotonDoll("■\nСТОП", m, onClick = onDetener)
-        BotonDoll(">>\nСЛЕД", m, onClick = onSiguiente)
+        BotonDoll("<<\nПРЕД", m.marcaIntro(marcas, "anterior"), onClick = onAnterior)
+        BotonDoll("▶\nИГРАТЬ", m.marcaIntro(marcas, "reproducir"), onClick = onReproducir)
+        BotonDoll("❚❚\nПАУЗА", m.marcaIntro(marcas, "pausa"), onClick = onPausar)
+        BotonDoll("■\nСТОП", m.marcaIntro(marcas, "stop"), onClick = onDetener)
+        BotonDoll(">>\nСЛЕД", m.marcaIntro(marcas, "siguiente"), onClick = onSiguiente)
         var abierto by remember { mutableStateOf(false) }
-        Box(m) {
+        Box(m.marcaIntro(marcas, "abrir")) {
             BotonDoll("[+]\nТРЕКИ", Modifier.fillMaxSize()) { abierto = true }
             DropdownMenu(expanded = abierto, onDismissRequest = { abierto = false }, modifier = Modifier.border(1.dp, ROJO)) {
                 ItemMenu("Abrir archivos…") { abierto = false; acciones.abrir(archivos = true, agregar = false) }
