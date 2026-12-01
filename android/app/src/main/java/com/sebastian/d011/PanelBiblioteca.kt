@@ -66,7 +66,7 @@ internal fun Panel(
     seleccion: Set<Long>, onSeleccion: (Set<Long>) -> Unit, onQuitar: () -> Unit,
     onOcultar: (String) -> Unit, modifier: Modifier,
 ) {
-    Column(modifier.fillMaxWidth().background(FONDO_VISOR).border(1.dp, BORDE)) {
+    Column(modifier.fillMaxWidth().background(FONDO_PANEL).border(1.dp, BORDE)) {
         // Pestañas
         Row(Modifier.fillMaxWidth().background(Color(0xFF120004)), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
@@ -377,7 +377,7 @@ internal fun DialogoOcultas(onCerrar: () -> Unit) {
 @Composable
 internal fun MiniVisor(est: EstadoVista, error: String?, detenido: Boolean, posicion: Long) {
     Row(
-        Modifier.fillMaxWidth().background(ROJO_OSCURO).border(1.dp, ROJO).padding(6.dp),
+        Modifier.fillMaxWidth().background(VISOR_PANEL).border(1.dp, ROJO).padding(6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

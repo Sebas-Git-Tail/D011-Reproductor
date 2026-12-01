@@ -83,6 +83,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.media3.common.C
@@ -97,6 +101,11 @@ val TEXTO = Color(0xFFE0E0E0)
 internal val BORDE = Color(0xFF3A0010)
 internal val BOTON = Color(0xFF1C1C1C)
 internal val FONDO_VISOR = Color(0xFF050002)
+// Imagen de fondo (imagenes/fondo.*): opacidad con la que se dibuja, y los fondos de los
+// paneles grandes, apenas transparentes para que se adivine detrás sin molestar al leer
+internal const val ALFA_FONDO = 0.22f
+internal val FONDO_PANEL = FONDO_VISOR.copy(alpha = 0.82f)
+internal val VISOR_PANEL = ROJO_OSCURO.copy(alpha = 0.82f)
 internal val GRIS = Color(0xFF888888)
 internal val Mono = FontFamily.Monospace
 
@@ -196,9 +205,16 @@ private data class Aviso(val titulo: String, val texto: String)
 fun Aplicacion(ajustes: Ajustes, actualizacion: EstadoActualizacion, acciones: Acciones) {
     MaterialTheme(colorScheme = esquema) {
         val servicio by ServicioReproduccion.activo.collectAsState()
-        Box(Modifier.fillMaxSize().background(NEGRO).systemBarsPadding()) {
-            val s = servicio
-            if (s == null) Cabecera(null) else Pantalla(s, ajustes, actualizacion, acciones)
+        Box(Modifier.fillMaxSize().background(NEGRO)) {
+            // Doll de fondo, apagada para que no compita con los textos ni con las carátulas
+            Image(
+                painterResource(R.drawable.fondo), null, Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop, alpha = ALFA_FONDO,
+            )
+            Box(Modifier.fillMaxSize().systemBarsPadding()) {
+                val s = servicio
+                if (s == null) Cabecera(null) else Pantalla(s, ajustes, actualizacion, acciones)
+            }
         }
     }
 }
@@ -404,10 +420,14 @@ private fun Pantalla(s: ServicioReproduccion, ajustes: Ajustes, actualizacion: E
             confirmButton = { TextButton(onClick = { acercaDe = false }) { Text("OK", color = ROJO, fontFamily = Mono) } },
             title = { Text("D011 ${BuildConfig.VERSION_NAME}", color = ROJO, fontFamily = Mono, fontWeight = FontWeight.Bold) },
             text = {
+                // El mismo texto que el «Acerca de» de la PC (CREDITOS en reproductor.py)
                 Text(
-                    "Reproductor de música con estética de Doll (Murder Drones). Versión para Android del " +
-                        "reproductor de PC.\n\nLa portada es un dibujo de dummblyx (Twitter) y el ícono, un pin " +
-                        "de destructorrobo (DeviantArt). Son de sus autores.",
+                    "Este es un proyecto creado únicamente por diversión; el personaje y las imágenes son " +
+                        "propiedad de sus respectivos artistas:\n\n" +
+                        "Logo: Glitch Productions\n" +
+                        "Imagen de interfaz: dummblyx\n" +
+                        "Ícono: pin de destructorrobo\n\n" +
+                        "*Nota: no tenemos nada que ver con Glitch Productions.",
                     color = TEXTO, fontFamily = Mono, fontSize = 13.sp,
                 )
             },
@@ -480,7 +500,7 @@ private fun AvisoActualizacion(a: EstadoActualizacion, acciones: Acciones) {
 private fun Visor(
     est: EstadoVista, error: String?, detenido: Boolean, posicion: Long, compacto: Boolean, modifier: Modifier,
 ) {
-    Column(modifier.fillMaxWidth().background(ROJO_OSCURO).border(1.dp, ROJO).padding(6.dp)) {
+    Column(modifier.fillMaxWidth().background(VISOR_PANEL).border(1.dp, ROJO).padding(6.dp)) {
         Text(">> SYSTEM_LOG // AUDIO_STREAM_OUTPUT", color = ROJO, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 10.sp)
         Spacer(Modifier.height(4.dp))
         if (compacto) {
@@ -782,12 +802,17 @@ fun BotonDoll(
             .padding(horizontal = 2.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
+        // En pantallas angostas «ИГРАТЬ» no entraba: si el texto no cabe, la letra se achica
+        // hasta que entre (en las pantallas normales queda del mismo tamaño que antes)
+        BasicText(
             texto,
-            color = if (apretado || marcado) Color.White else ROJO,
-            fontFamily = Mono, fontWeight = FontWeight.Bold,
-            fontSize = if (chico) 12.sp else 13.sp, lineHeight = 16.sp,
-            textAlign = TextAlign.Center, maxLines = 2, softWrap = false,
+            style = TextStyle(
+                color = if (apretado || marcado) Color.White else ROJO,
+                fontFamily = Mono, fontWeight = FontWeight.Bold,
+                lineHeight = 1.23.em, textAlign = TextAlign.Center,
+            ),
+            maxLines = 2, softWrap = false,
+            autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = if (chico) 12.sp else 13.sp, stepSize = 0.5.sp),
         )
     }
 }

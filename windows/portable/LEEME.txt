@@ -52,8 +52,9 @@ directo > Propiedades > Cambiar icono.
 
 Imágenes
 --------
-En app\imagenes están portada.jpg (la carátula cuando la canción no trae una) e
-icono.png. Se pueden reemplazar por otras con el mismo nombre (.png o .jpg).
+En app\imagenes están portada.jpg (la carátula cuando la canción no trae una),
+icono.png y fondo.jpg (la imagen de fondo, que se dibuja apagada). Se pueden
+reemplazar por otras con el mismo nombre (.png o .jpg).
 
 Si algo falla
 -------------

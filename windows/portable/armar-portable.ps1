@@ -12,7 +12,11 @@ if (Test-Path "$B\portable") { Remove-Item -Recurse -Force "$B\portable" }
 New-Item -ItemType Directory -Force $P | Out-Null
 
 "Python embebible..."
-Expand-Archive "$Z\python-3.14.10-embed-amd64.zip" $P
+# Primero a C: (Expand-Archive leyendo directo de Z:, la carpeta virtiofs, falla con
+# "Error al ejecutar la operacion de paginacion"; Copy-Item no)
+Copy-Item "$Z\python-3.14.10-embed-amd64.zip" "$B\embed.zip" -Force
+Expand-Archive "$B\embed.zip" $P
+Remove-Item "$B\embed.zip"
 Copy-Item "$P\pythonw.exe" "$P\D011.exe"
 Copy-Item "$P\python.exe" "$P\D011-consola.exe"
 Remove-Item "$P\python.exe", "$P\pythonw.exe", "$P\python314._pth"

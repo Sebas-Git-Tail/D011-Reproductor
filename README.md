@@ -52,15 +52,16 @@ La biblioteca está en `biblioteca.py` (sin Qt). Guarda lo que encontró en
 
 ## Imágenes
 
-`portada.*` (carátula cuando la canción no trae una) e `icono.*` (ícono de la ventana), en `.png`, `.jpg`
-o `.webp`. Se buscan en este orden:
+`portada.*` (carátula cuando la canción no trae una), `icono.*` (ícono de la ventana) y `fondo.*` (imagen
+de fondo, que se dibuja apagada detrás de todo), en `.png`, `.jpg` o `.webp`. Se buscan en este orden:
 
 - Windows: `C:\Program Files\D011\imagenes\`
 - Linux: `/usr/share/d011/imagenes/` o `/usr/local/share/d011/imagenes/`
 - La carpeta `imagenes/` al lado de `reproductor.py` (o del `.exe`)
 
-Las de este repositorio son dibujos de fans: la portada es de **dummblyx** (en Twitter) y el ícono es un pin
-de **destructorrobo** (en DeviantArt). Son de sus autores.
+Este es un proyecto creado únicamente por diversión; el personaje y las imágenes son propiedad de sus
+respectivos artistas: logo, **Glitch Productions**; imagen de interfaz, **dummblyx**; ícono, un pin de
+**destructorrobo**. No tenemos nada que ver con Glitch Productions.
 
 ## Windows
 

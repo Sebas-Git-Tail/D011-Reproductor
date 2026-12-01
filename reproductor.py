@@ -19,6 +19,7 @@ Imágenes (se usa la primera carpeta donde estén):
 
     portada.png / .jpg / .jpeg / .webp -> carátula cuando la canción no trae una
     icono.png / .jpg / .jpeg / .webp   -> ícono de la ventana (si falta, usa la portada)
+    fondo.png / .jpg / .jpeg / .webp   -> imagen de fondo de la ventana (se dibuja apagada)
 
 Teclas:
     Espacio          reproducir / pausar
@@ -63,6 +64,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QFileDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -103,7 +105,7 @@ except ImportError:
     mutagen = None
 
 NOMBRE_APP = "D011"
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 EXTENSIONES_IMAGEN = (".png", ".jpg", ".jpeg", ".webp")
 EXTENSIONES_AUDIO = ("mp3", "wav", "flac", "ogg", "opus", "m4a", "aac", "wma")
 TAM_PORTADA = 110
@@ -117,12 +119,28 @@ NEGRO = "#0a0a0a"        # Negro profundo
 ROJO = "#ff0033"         # Rojo holográfico / ojos de Doll
 ROJO_OSCURO = "#330008"  # Fondo del visor
 TEXTO = "#e0e0e0"        # Blanco grisáceo
+# Imagen de fondo: opacidad con la que se dibuja, y los fondos de los paneles grandes, apenas
+# transparentes para que se adivine detrás sin molestar al leer (los mismos valores que en Android)
+ALFA_FONDO = 0.22
+VISOR_PANEL = "rgba(51, 0, 8, 209)"     # ROJO_OSCURO al 82 %
+FONDO_PANEL = "rgba(5, 0, 2, 209)"      # #050002 al 82 %
+
+# El texto del «Acerca de» (el mismo que en Android); lo pidieron en el Discord el 29/11
+CREDITOS = (
+    "Este es un proyecto creado únicamente por diversión; el personaje y las imágenes son "
+    "propiedad de sus respectivos artistas:\n\n"
+    "Logo: Glitch Productions\n"
+    "Imagen de interfaz: dummblyx\n"
+    "Ícono: pin de destructorrobo\n\n"
+    "*Nota: no tenemos nada que ver con Glitch Productions."
+)
 
 ESTILO = f"""
-QWidget {{ background: {NEGRO}; color: {TEXTO}; }}
+QWidget {{ color: {TEXTO}; }}
+QDialog, QMessageBox {{ background: {NEGRO}; }}
 QLabel#titulo {{ color: {ROJO}; font-size: 14pt; font-weight: bold; }}
 QLabel#subtitulo {{ color: #888888; font-size: 9pt; }}
-QFrame#visor {{ background: {ROJO_OSCURO}; border: 1px solid {ROJO}; }}
+QFrame#visor {{ background: {VISOR_PANEL}; border: 1px solid {ROJO}; }}
 QLabel#cabeceraVisor {{
     color: {ROJO}; background: transparent; border: none;
     font-size: 8pt; font-weight: bold;
@@ -142,6 +160,7 @@ QPushButton:hover {{ border-color: {ROJO}; }}
 QPushButton:pressed {{ background: {ROJO}; color: #ffffff; }}
 QPushButton:checked {{ background: #3a0010; color: #ffffff; border-color: {ROJO}; }}
 QPushButton#chico {{ font-size: 9pt; padding: 2px 8px; }}
+QPushButton#menuGeneral {{ background: transparent; border: none; font-size: 16pt; padding: 0 8px; }}
 QLabel#etiquetaVolumen {{ font-size: 11pt; }}
 QLabel#valorVolumen {{ color: {ROJO}; }}
 QSlider::groove:horizontal {{ height: 6px; background: #222222; }}
@@ -150,24 +169,28 @@ QSlider::handle:horizontal {{ background: {ROJO}; width: 12px; margin: -5px 0; }
 QSlider#barraTiempo::groove:horizontal {{ height: 4px; background: #1c1c1c; }}
 QSlider#barraTiempo::handle:horizontal {{ width: 10px; margin: -4px 0; }}
 QListWidget#lista {{
-    background: #050002; border: 1px solid #3a0010; outline: none; font-size: 10pt;
+    background: transparent; border: 1px solid #3a0010; outline: none; font-size: 10pt;
 }}
 QListWidget#lista::item {{ padding: 2px 6px; }}
 QListWidget#lista::item:selected {{ background: {ROJO_OSCURO}; color: #ffffff; }}
-QScrollBar:vertical {{ background: {NEGRO}; width: 10px; margin: 0; }}
+QScrollBar:vertical {{ background: transparent; width: 10px; margin: 0; }}
 QScrollBar::handle:vertical {{ background: #3a0010; min-height: 24px; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 0; }}
+QScrollBar::handle:horizontal {{ background: #3a0010; min-width: 24px; }}
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}  /* sin esto Windows pinta un tramado */
 QMenu {{ background: #111111; color: {TEXTO}; border: 1px solid {ROJO}; }}
 QMenu::item {{ padding: 4px 18px; }}
 QMenu::item:selected {{ background: {ROJO}; color: #ffffff; }}
 QToolTip {{ background: #111111; color: {TEXTO}; border: 1px solid {ROJO}; }}
 QLabel#pie {{ color: {ROJO}; font-size: 8pt; font-style: italic; }}
-QTabWidget::pane {{ border: 1px solid #3a0010; background: #050002; top: -1px; }}
+QTabWidget::pane {{ border: 1px solid #3a0010; background: {FONDO_PANEL}; top: -1px; }}
 QTabBar::tab {{
     background: #120004; color: #888888; padding: 5px 10px; border: 1px solid #3a0010;
     border-bottom: none; font-size: 9pt;
 }}
-QTabBar::tab:selected {{ color: {ROJO}; font-weight: bold; border-color: {ROJO}; background: #050002; }}
+QTabBar::tab:selected {{ color: {ROJO}; font-weight: bold; border-color: {ROJO}; background: {FONDO_PANEL}; }}
 QLineEdit#buscador {{
     background: #0a0003; color: {TEXTO}; border: 1px solid #3a0010; padding: 4px 6px;
     selection-background-color: {ROJO};
@@ -175,7 +198,8 @@ QLineEdit#buscador {{
 QLineEdit#buscador:focus {{ border-color: {ROJO}; }}
 QLabel#estadoBiblioteca {{ color: #666666; font-size: 8pt; }}
 QTreeWidget, QListWidget#grupos {{
-    background: #050002; border: none; outline: none; font-size: 10pt; alternate-background-color: #0b0004;
+    background: transparent; border: none; outline: none; font-size: 10pt;
+    alternate-background-color: rgba(40, 0, 12, 90);
 }}
 QTreeWidget::item, QListWidget#grupos::item {{ padding: 2px 4px; }}
 QTreeWidget::item:selected, QListWidget#grupos::item:selected {{ background: {ROJO_OSCURO}; color: #ffffff; }}
@@ -595,6 +619,9 @@ class ReproductorDoll(QWidget):
 
         ruta_portada = buscar_imagen("portada")
         self.portada_defecto = QPixmap(str(ruta_portada)) if ruta_portada else QPixmap()
+        ruta_fondo = buscar_imagen("fondo")
+        self.fondo = QPixmap(str(ruta_fondo)) if ruta_fondo else QPixmap()
+        self._fondo_escalado = QPixmap()
         ruta_icono = buscar_imagen("icono") or ruta_portada
         if ruta_icono:
             icono = QIcon(str(ruta_icono))
@@ -629,13 +656,20 @@ class ReproductorDoll(QWidget):
         raiz.setContentsMargins(25, 15, 25, 10)
         raiz.setSpacing(6)
 
-        for texto, nombre in (
+        # Título centrado y, en la misma fila, «⋮» a la derecha (como en Android)
+        cabecera = QGridLayout()
+        cabecera.setSpacing(0)
+        for fila_cabecera, (texto, nombre) in enumerate((
             ("[ СИСТЕМА: D011.Mp3 ]", "titulo"),
             ("ПРИВЕТ - Absolute Solver Audio Core", "subtitulo"),
-        ):
+        )):
             etiqueta = QLabel(texto, objectName=nombre)
             etiqueta.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            raiz.addWidget(etiqueta)
+            cabecera.addWidget(etiqueta, fila_cabecera, 0)
+        self.boton_menu = self._boton("⋮", self._menu_general, "Más opciones", True)
+        self.boton_menu.setObjectName("menuGeneral")
+        cabecera.addWidget(self.boton_menu, 0, 0, 2, 1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        raiz.addLayout(cabecera)
         raiz.addSpacing(8)
 
         # Visor estilo terminal: texto y barras a la izquierda, carátula a la derecha
@@ -1569,6 +1603,39 @@ class ReproductorDoll(QWidget):
             menu.addAction("Ocultar carpeta…", lambda: self.ocultar_carpeta(carpeta))
             menu.addAction("Abrir la carpeta", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(carpeta)))
         menu.exec(lista.viewport().mapToGlobal(punto))
+
+    def _menu_general(self):
+        menu = QMenu(self)
+        menu.addAction("Acerca de D011", self.acerca_de)
+        menu.exec(self.boton_menu.mapToGlobal(self.boton_menu.rect().bottomLeft()))
+
+    def acerca_de(self):
+        caja = QMessageBox(self)
+        caja.setWindowTitle("Acerca de D011")
+        caja.setText(f"D011 {VERSION}")
+        caja.setInformativeText(CREDITOS)
+        caja.setIconPixmap(self.windowIcon().pixmap(64, 64))
+        caja.exec()
+
+    def paintEvent(self, evento):
+        # Negro y, encima, la imagen de fondo apagada, cubriendo toda la ventana sin deformarse
+        pintor = QPainter(self)
+        pintor.fillRect(self.rect(), QColor(NEGRO))
+        if not self.fondo.isNull():
+            if self._fondo_escalado.size() != self.size() * self.devicePixelRatioF():
+                escalada = self.fondo.scaled(
+                    self.size() * self.devicePixelRatioF(),
+                    Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+                tam = self.size() * self.devicePixelRatioF()
+                x = (escalada.width() - tam.width()) // 2
+                y = (escalada.height() - tam.height()) // 2
+                self._fondo_escalado = escalada.copy(x, y, tam.width(), tam.height())
+                self._fondo_escalado.setDevicePixelRatio(self.devicePixelRatioF())
+            pintor.setOpacity(ALFA_FONDO)
+            pintor.drawPixmap(0, 0, self._fondo_escalado)
+        pintor.end()
 
     def _menu_biblioteca(self):
         menu = QMenu(self)

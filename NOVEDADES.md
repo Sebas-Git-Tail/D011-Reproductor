@@ -1,5 +1,15 @@
 # Novedades
 
+## 1.4.0 (30/11/2026) — fondo de Doll
+
+- Imagen de Doll de fondo en toda la ventana, en Android y en Windows. Va apagada y detrás de los
+  paneles, así que no tapa los textos ni las carátulas de las canciones.
+- Android: en pantallas angostas el texto de los botones se achica solo para entrar entero (antes
+  «ИГРАТЬ» se cortaba). En las pantallas normales queda igual que antes.
+- «Acerca de» nuevo con los créditos: logo de Glitch Productions, imagen de interfaz de dummblyx e
+  ícono de destructorrobo (no tenemos nada que ver con Glitch Productions).
+- Windows: botón ⋮ arriba a la derecha con «Acerca de D011».
+
 ## 1.3.0 (28/11/2026) — biblioteca
 
 - Biblioteca con pestañas, en Android y en Windows: ОЧЕРЕДЬ (la cola de siempre), ТРЕКИ (todas
