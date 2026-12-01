@@ -295,9 +295,18 @@ ok(w3.resumen_cola.text().startswith("2 canciones"), f"resumen de la cola ({w3.r
 w3.secciones.setCurrentRow(2); QTest.qWait(50)
 ok(w3.vistas.currentIndex() == 2 and w3.titulo_seccion.text() == "АРТИСТЫ", "elegir una sección cambia la vista y el título")
 w3.secciones.setCurrentRow(0)
+# Cerrar con los paneles ocultos no les guarda tamaño 0: al volver a abrir y mostrarlos, vuelven como estaban
+alto_divisor = w3.divisor_principal.sizes()[1]
+w3._mostrar_lista(False); w3.guardar_ajustes(); w3._mostrar_lista(True)
+w5 = r.ReproductorDoll(); w5.resize(w3.size()); w5.show(); QTest.qWaitForWindowExposed(w5); w5._mostrar_lista(True); QTest.qWait(50)
+ok(w5.divisor_principal.sizes()[1] >= alto_divisor - 2,
+   f"cerrar con los paneles ocultos no los achica ({w5.divisor_principal.sizes()[1]} ≥ {alto_divisor})")
+w5.player.stop(); w5.close()
 
 # Introducción de Doll: pendiente la primera vez, tapa los atajos, se puede ir y volver, y se recuerda
 ok(w3.intro_pendiente(), "la introducción está pendiente la primera vez")
+w3._ajustes().setValue("intro_vista", True)   # así quedaba en la 1.5.0
+ok(w3.intro_pendiente(), "quien la vio en la 1.5.0 la vuelve a ver una vez (cambió la ventana)")
 w3.show(); QTest.qWaitForWindowExposed(w3)
 w3._mostrar_lista(True); w3.mostrar_intro(); QTest.qWait(50)
 intro = w3.intro

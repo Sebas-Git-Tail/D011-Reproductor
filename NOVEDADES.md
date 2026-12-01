@@ -1,5 +1,20 @@
 # Novedades
 
+## 1.6.0 (01/12/2026) — ventana como Elisa (Windows)
+
+- Windows: la ventana se reparte como la de Elisa (el reproductor de KDE). Arriba queda el
+  reproductor de siempre y abajo tres paneles: las secciones (01 ТРЕКИ, 02 АЛЬБОМЫ, 03 АРТИСТЫ,
+  04 ПАПКИ) a la izquierda, la biblioteca en el medio y la cola (ОЧЕРЕДЬ) a la derecha.
+- Las líneas entre las partes se arrastran para cambiarles el tamaño, y la próxima vez quedan
+  como se dejaron. ≡ СПИСОК sigue ocultando los paneles para dejar solo el reproductor.
+- La cola está siempre a la vista, con un ⋮ («Ir a la que suena», vaciar, agregar) y abajo
+  cuántas canciones son y cuánto duran. El buscador ahora busca solo en la biblioteca.
+- La introducción de Doll explica los paneles nuevos y los divisores; como la ventana cambió,
+  vuelve a salir una vez al actualizar.
+- Android no cambia (sigue en la 1.5.0).
+- [Sebastián] La interfaz de PC está en `interfaz/*.ui` (Qt Designer) y `interfaz/estilo.qss`;
+  ver `interfaz/LEEME.md`.
+
 ## 1.5.0 (01/12/2026) — introducción de Doll
 
 - La primera vez que se abre (también al actualizar), Doll explica los botones uno por uno, en

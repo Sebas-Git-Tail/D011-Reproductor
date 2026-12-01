@@ -110,7 +110,7 @@ except ImportError:
     mutagen = None
 
 NOMBRE_APP = "D011"
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 EXTENSIONES_IMAGEN = (".png", ".jpg", ".jpeg", ".webp")
 EXTENSIONES_AUDIO = ("mp3", "wav", "flac", "ogg", "opus", "m4a", "aac", "wma")
 SALTO_MS = 5000  # ← / → adelantan o retroceden esto
@@ -143,6 +143,7 @@ CREDITOS = (
 # ruso y no todos entienden los símbolos; lo pidieron en el Discord el 01/12). Cada paso: qué partes
 # de la ventana se iluminan y el texto. Los pasos cuyas partes no se ven (p. ej. el panel cerrado)
 # se saltan. Android tiene los mismos pasos en Intro.kt, con «tocar» en vez de «clic».
+INTRO_REVISION = 2   # 1: la 1.5.0; 2: con los paneles de la 1.6.0
 PASOS_INTRO = (
     ((), "Привет. Soy Doll.\n\nLos botones de este reproductor están en ruso, así que te los voy a "
          "explicar una sola vez. Presta atención."),
@@ -1781,11 +1782,15 @@ class ReproductorDoll(QWidget):
 
     def _intro_terminada(self):
         self.intro = None
-        self._ajustes().setValue("intro_vista", True)
+        self._ajustes().setValue("intro_vista", INTRO_REVISION)
         self.setFocus()
 
     def intro_pendiente(self):
-        return not self._ajustes().value("intro_vista", False, type=bool)
+        # «intro_vista» era True/False en la 1.5.0 (= revisión 1); si la introducción cambia mucho
+        # (como con los paneles de la 1.6.0), se sube INTRO_REVISION y vuelve a salir una vez
+        visto = str(self._ajustes().value("intro_vista", "0")).lower()
+        revision = 1 if visto == "true" else int(visto) if visto.isdigit() else 0
+        return revision < INTRO_REVISION
 
     def acerca_de(self):
         caja = QMessageBox(self)
@@ -1903,10 +1908,11 @@ class ReproductorDoll(QWidget):
                         max(self.sizeHint().height(), 720 if self._lista_abierta() else 0))
         # Los tamaños de las partes (divisores). La primera vez con los tres paneles, la ventana de
         # antes (620 de ancho) queda angosta: se ensancha
-        divisores = ajustes.value("divisores", [], type=list) or []
-        if len(divisores) == 2:
-            self.divisor_principal.restoreState(divisores[0])
-            self.panel.restoreState(divisores[1])
+        # (cada uno en su clave como un QByteArray: en el registro de Windows una lista de binarios no es fiable)
+        principal, paneles = ajustes.value("divisor_principal"), ajustes.value("divisor_paneles")
+        if principal is not None and paneles is not None:
+            self.divisor_principal.restoreState(principal)
+            self.panel.restoreState(paneles)
         else:
             self.panel.setSizes([150, 520, 300])
             if self._lista_abierta() and self.width() < 980:
@@ -1932,7 +1938,12 @@ class ReproductorDoll(QWidget):
         ajustes.setValue("lista_visible", self._lista_abierta())
         ajustes.setValue("pestana", self._seccion())
         ajustes.setValue("geometria", self.saveGeometry())
-        ajustes.setValue("divisores", [self.divisor_principal.saveState(), self.panel.saveState()])
+        # Con los paneles ocultos, el divisor de arriba les daría tamaño 0: se guarda el de antes de ocultarlos
+        if self._lista_abierta():
+            ajustes.setValue("divisor_principal", self.divisor_principal.saveState())
+        elif getattr(self, "_antes_de_ocultar", None):
+            ajustes.setValue("divisor_principal", self._antes_de_ocultar[1])
+        ajustes.setValue("divisor_paneles", self.panel.saveState())
         ajustes.setValue("lista", list(self.lista))
         ajustes.setValue("actual", self.lista[self.indice] if self.lista else "")
         ajustes.setValue("posicion", self.player.position() if self.lista else 0)
