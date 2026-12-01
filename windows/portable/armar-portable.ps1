@@ -25,6 +25,8 @@ Copy-Item "$Z\portable\python314._pth", "$Z\portable\LEEME.txt" $P
 "Programa..."
 New-Item -ItemType Directory "$P\app" | Out-Null
 Copy-Item "$Z\fuentes\reproductor.py", "$Z\fuentes\biblioteca.py", "$Z\portable\sitecustomize.py" "$P\app\"
+# La interfaz (.ui de Qt Designer y estilo.qss) va al lado de reproductor.py
+Copy-Item -Recurse "$Z\fuentes\interfaz" "$P\app\interfaz"
 Copy-Item -Recurse "$Z\fuentes\imagenes" "$P\app\imagenes"
 
 "Bibliotecas..."
@@ -43,7 +45,8 @@ Get-ChildItem $raiz -Recurse -Include *.py, *.conf |
     }
 $binarios = @(
     "pyside6.abi3.dll", "Qt6Core.dll", "Qt6Gui.dll", "Qt6Widgets.dll", "Qt6Multimedia.dll", "Qt6Network.dll", "Qt6Svg.dll",
-    "QtCore.pyd", "QtGui.pyd", "QtWidgets.pyd", "QtMultimedia.pyd", "QtNetwork.pyd",
+    "Qt6UiTools.dll", "Qt6OpenGLWidgets.dll", "Qt6OpenGL.dll",   # para cargar los .ui (QUiLoader)
+    "QtCore.pyd", "QtGui.pyd", "QtWidgets.pyd", "QtMultimedia.pyd", "QtNetwork.pyd", "QtUiTools.pyd",
     "avcodec-63.dll", "avformat-63.dll", "avutil-61.dll", "swresample-7.dll", "swscale-10.dll",
     "MSVCP140.dll", "MSVCP140_1.dll", "MSVCP140_2.dll", "VCRUNTIME140.dll", "VCRUNTIME140_1.dll")
 foreach ($b in $binarios) { Copy-Item "$raiz\$b" "$D\PySide6\" }

@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>IntroDoll</class>
+ <widget class="QFrame" name="introTarjeta">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>430</width>
+    <height>220</height>
+   </rect>
+  </property>
+  <layout class="QVBoxLayout" name="capaTarjeta" stretch="0,1,0">
+   <property name="spacing">
+    <number>8</number>
+   </property>
+   <property name="leftMargin">
+    <number>12</number>
+   </property>
+   <property name="topMargin">
+    <number>10</number>
+   </property>
+   <property name="rightMargin">
+    <number>12</number>
+   </property>
+   <property name="bottomMargin">
+    <number>10</number>
+   </property>
+   <item>
+    <layout class="QHBoxLayout" name="arribaTarjeta" stretch="0,1">
+     <property name="spacing">
+      <number>10</number>
+     </property>
+     <item alignment="Qt::AlignTop">
+      <widget class="QLabel" name="introAvatar">
+       <property name="alignment">
+        <set>Qt::AlignCenter</set>
+       </property>
+       <property name="minimumSize">
+        <size>
+         <width>58</width>
+         <height>58</height>
+        </size>
+       </property>
+       <property name="maximumSize">
+        <size>
+         <width>58</width>
+         <height>58</height>
+        </size>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <layout class="QVBoxLayout" name="columnaNombre">
+       <property name="spacing">
+        <number>0</number>
+       </property>
+       <item>
+        <widget class="QLabel" name="introNombre">
+         <property name="text">
+          <string>DOLL</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="introPaso">
+         <property name="text">
+          <string>ПОМОЩЬ · 01/09</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <spacer name="espacio1">
+         <property name="orientation">
+          <enum>Qt::Vertical</enum>
+         </property>
+         <property name="sizeType">
+          <enum>QSizePolicy::Expanding</enum>
+         </property>
+         <property name="sizeHint">
+          <size>
+           <width>20</width>
+           <height>0</height>
+          </size>
+         </property>
+        </spacer>
+       </item>
+      </layout>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <widget class="QLabel" name="introTexto">
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+     <property name="alignment">
+      <set>Qt::AlignLeft|Qt::AlignTop</set>
+     </property>
+     <property name="text">
+      <string>Привет. Soy Doll.</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="botonesTarjeta">
+     <property name="spacing">
+      <number>6</number>
+     </property>
+     <item>
+      <widget class="QPushButton" name="introSaltar">
+       <property name="text">
+        <string>SALTAR</string>
+       </property>
+       <property name="toolTip">
+        <string>Cerrar la introducción (Esc)</string>
+       </property>
+       <property name="focusPolicy">
+        <enum>Qt::NoFocus</enum>
+       </property>
+       <property name="cursor">
+        <cursorShape>PointingHandCursor</cursorShape>
+       </property>
+       <property name="clase" stdset="0">
+        <string>chico</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <spacer name="espacio2">
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+       <property name="sizeType">
+        <enum>QSizePolicy::Expanding</enum>
+       </property>
+       <property name="sizeHint">
+        <size>
+         <width>40</width>
+         <height>20</height>
+        </size>
+       </property>
+      </spacer>
+     </item>
+     <item>
+      <widget class="QPushButton" name="introAtras">
+       <property name="text">
+        <string>‹ ATRÁS</string>
+       </property>
+       <property name="toolTip">
+        <string>Paso anterior (←)</string>
+       </property>
+       <property name="focusPolicy">
+        <enum>Qt::NoFocus</enum>
+       </property>
+       <property name="cursor">
+        <cursorShape>PointingHandCursor</cursorShape>
+       </property>
+       <property name="clase" stdset="0">
+        <string>chico</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="introSiguiente">
+       <property name="text">
+        <string>SIGUIENTE ›</string>
+       </property>
+       <property name="toolTip">
+        <string>Paso siguiente (Enter, Espacio o →)</string>
+       </property>
+       <property name="focusPolicy">
+        <enum>Qt::NoFocus</enum>
+       </property>
+       <property name="cursor">
+        <cursorShape>PointingHandCursor</cursorShape>
+       </property>
+       <property name="clase" stdset="0">
+        <string>chico</string>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+  </layout>
+ </widget>
+ <resources />
+ <connections />
+</ui>

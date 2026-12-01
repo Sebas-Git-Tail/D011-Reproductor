@@ -33,11 +33,17 @@ Teclas:
     Teclas multimedia del teclado (▶︎⏸ ⏭ ⏮ ⏹): en Windows andan aunque la
     ventana no esté adelante.
 
+Interfaz: la ventana, el panel, los diálogos y el cuadro de la
+introducción están en la carpeta «interfaz» (ventana.ui, intro.ui, ocultar.ui,
+ocultas.ui), que se editan con Qt Designer, y el estilo en interfaz/estilo.qss.
+Este archivo solo busca los widgets por su nombre (objectName) y los conecta: se
+pueden mover, cambiar textos, tamaños y ayudas, pero no renombrarlos ni borrarlos.
+
 Arrastrar canciones o carpetas a la ventana las carga (con Ctrl, o soltándolas
 sobre la lista, se agregan al final). Al cerrar recuerda la lista, el tema,
 el punto donde iba, el volumen y los modos.
 
-Biblioteca (desde la 1.3.0, ver biblioteca.py): pestañas con todas las canciones,
+Biblioteca (desde la 1.3.0, ver biblioteca.py): secciones con todas las canciones,
 álbumes, artistas y carpetas que encuentra en la carpeta del usuario y en los otros
 discos, con buscador y carpetas ocultas (lista negra). D011_BIBLIOTECA=carpeta[:otra]
 cambia dónde busca (lo usan las pruebas).
@@ -53,21 +59,18 @@ import threading
 from array import array
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSettings, QStandardPaths, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QFile, QIODevice, QObject, QPoint, QRect, QSettings, QStandardPaths, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QColor, QDesktopServices, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut,
 )
 from PySide6.QtMultimedia import QAudioFormat, QAudioOutput, QMediaMetaData, QMediaPlayer
+from PySide6.QtUiTools import QUiLoader
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QButtonGroup,
     QDialog,
-    QDialogButtonBox,
     QFileDialog,
-    QFrame,
-    QGridLayout,
-    QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
@@ -79,9 +82,9 @@ from PySide6.QtWidgets import (
     QRadioButton,
     QSizePolicy,
     QSlider,
+    QSplitter,
     QStackedWidget,
     QStyle,
-    QTabWidget,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -110,7 +113,6 @@ NOMBRE_APP = "D011"
 VERSION = "1.5.0"
 EXTENSIONES_IMAGEN = (".png", ".jpg", ".jpeg", ".webp")
 EXTENSIONES_AUDIO = ("mp3", "wav", "flac", "ogg", "opus", "m4a", "aac", "wma")
-TAM_PORTADA = 110
 SALTO_MS = 5000  # ← / → adelantan o retroceden esto
 REPETIR = ("no", "todo", "uno")
 ROL_RUTA = Qt.ItemDataRole.UserRole
@@ -152,95 +154,68 @@ PASOS_INTRO = (
                                 "Con Ctrl+← y Ctrl+→ también."),
     (("barra",), "Esta barra es el tiempo de la canción: haz clic o arrastra para ir a otra parte.\n\n"
                  "← y → adelantan o atrasan 5 segundos."),
-    (("lista", "aleatorio", "repetir"), "≡ СПИСОК = muestra u oculta la lista\n⤨ СЛУЧ = aleatorio\n"
+    (("lista", "aleatorio", "repetir"), "≡ СПИСОК = muestra u oculta la biblioteca y la cola\n⤨ СЛУЧ = aleatorio\n"
                                         "↻ = repetir: ВЫКЛ (no), ВСЕ (toda la lista) u ОДИН (una sola)"),
     (("volumen",), "◁)) es el volumen. También con ↑ y ↓."),
-    (("panel",), "Aquí está tu música:\nОЧЕРЕДЬ = cola · ТРЕКИ = canciones · АЛЬБОМЫ = álbumes · "
-                 "АРТИСТЫ = artistas · ПАПКИ = carpetas\n\nПОИСК = buscar. Doble clic reproduce; "
-                 "clic derecho, más opciones."),
+    (("secciones", "biblioteca"), "Aquí está tu música. A la izquierda eliges qué ver:\nТРЕКИ = canciones · "
+                                  "АЛЬБОМЫ = álbumes · АРТИСТЫ = artistas · ПАПКИ = carpetas\n\nПОИСК = buscar. "
+                                  "Doble clic reproduce; clic derecho, más opciones."),
+    (("cola",), "ОЧЕРЕДЬ = la cola: lo que va a sonar. Arrastra para cambiar el orden y Supr quita.\n\n"
+                "Las líneas entre las partes se arrastran para cambiar su tamaño; me acuerdo de cómo las dejas."),
     (("menu",), "Si te olvidas de algo, esta introducción queda en ⋮, junto con los créditos.\n\n"
                 "Конец. Ahora sí: a escuchar música."),
 )
 
-ESTILO = f"""
-QWidget {{ color: {TEXTO}; }}
-QDialog, QMessageBox {{ background: {NEGRO}; }}
-QLabel#titulo {{ color: {ROJO}; font-size: 14pt; font-weight: bold; }}
-QLabel#subtitulo {{ color: #888888; font-size: 9pt; }}
-QFrame#visor {{ background: {VISOR_PANEL}; border: 1px solid {ROJO}; }}
-QLabel#cabeceraVisor {{
-    color: {ROJO}; background: transparent; border: none;
-    font-size: 8pt; font-weight: bold;
-}}
-QLabel#pantalla {{
-    background: #050002; border: none; padding: 4px 10px; font-size: 11pt;
-}}
-QLabel#portada {{
-    background: #050505; border: 1px solid {ROJO};
-    color: #550015; font-weight: bold;
-}}
-QPushButton {{
-    background: #1c1c1c; color: {ROJO}; border: 1px solid #3a0010;
-    font-size: 10pt; font-weight: bold; padding: 4px 10px;
-}}
-QPushButton:hover {{ border-color: {ROJO}; }}
-QPushButton:pressed {{ background: {ROJO}; color: #ffffff; }}
-QPushButton:checked {{ background: #3a0010; color: #ffffff; border-color: {ROJO}; }}
-QPushButton#chico {{ font-size: 9pt; padding: 2px 8px; }}
-QPushButton#menuGeneral {{ background: transparent; border: none; font-size: 16pt; padding: 0 8px; }}
-QLabel#etiquetaVolumen {{ font-size: 11pt; }}
-QLabel#valorVolumen {{ color: {ROJO}; }}
-QSlider::groove:horizontal {{ height: 6px; background: #222222; }}
-QSlider::sub-page:horizontal {{ background: {ROJO}; }}
-QSlider::handle:horizontal {{ background: {ROJO}; width: 12px; margin: -5px 0; }}
-QSlider#barraTiempo::groove:horizontal {{ height: 4px; background: #1c1c1c; }}
-QSlider#barraTiempo::handle:horizontal {{ width: 10px; margin: -4px 0; }}
-QListWidget#lista {{
-    background: transparent; border: 1px solid #3a0010; outline: none; font-size: 10pt;
-}}
-QListWidget#lista::item {{ padding: 2px 6px; }}
-QListWidget#lista::item:selected {{ background: {ROJO_OSCURO}; color: #ffffff; }}
-QScrollBar:vertical {{ background: transparent; width: 10px; margin: 0; }}
-QScrollBar::handle:vertical {{ background: #3a0010; min-height: 24px; }}
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
-QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 0; }}
-QScrollBar::handle:horizontal {{ background: #3a0010; min-width: 24px; }}
-QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
-QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}  /* sin esto Windows pinta un tramado */
-QMenu {{ background: #111111; color: {TEXTO}; border: 1px solid {ROJO}; }}
-QMenu::item {{ padding: 4px 18px; }}
-QMenu::item:selected {{ background: {ROJO}; color: #ffffff; }}
-QToolTip {{ background: #111111; color: {TEXTO}; border: 1px solid {ROJO}; }}
-QLabel#pie {{ color: {ROJO}; font-size: 8pt; font-style: italic; }}
-QFrame#introTarjeta {{ background: rgba(5, 0, 2, 240); border: 1px solid {ROJO}; }}
-QFrame#introTarjeta QLabel {{ background: transparent; border: none; }}
-QLabel#introNombre {{ color: {ROJO}; font-size: 12pt; font-weight: bold; }}
-QLabel#introPaso {{ color: #888888; font-size: 9pt; }}
-QLabel#introTexto {{ font-size: 10pt; }}
-QFrame#introTarjeta QLabel#introAvatar {{ border: 1px solid {ROJO}; background: #050505; }}
-QTabWidget::pane {{ border: 1px solid #3a0010; background: {FONDO_PANEL}; top: -1px; }}
-QTabBar::tab {{
-    background: #120004; color: #888888; padding: 5px 10px; border: 1px solid #3a0010;
-    border-bottom: none; font-size: 9pt;
-}}
-QTabBar::tab:selected {{ color: {ROJO}; font-weight: bold; border-color: {ROJO}; background: {FONDO_PANEL}; }}
-QLineEdit#buscador {{
-    background: #0a0003; color: {TEXTO}; border: 1px solid #3a0010; padding: 4px 6px;
-    selection-background-color: {ROJO};
-}}
-QLineEdit#buscador:focus {{ border-color: {ROJO}; }}
-QLabel#estadoBiblioteca {{ color: #666666; font-size: 8pt; }}
-QTreeWidget, QListWidget#grupos {{
-    background: transparent; border: none; outline: none; font-size: 10pt;
-    alternate-background-color: rgba(40, 0, 12, 90);
-}}
-QTreeWidget::item, QListWidget#grupos::item {{ padding: 2px 4px; }}
-QTreeWidget::item:selected, QListWidget#grupos::item:selected {{ background: {ROJO_OSCURO}; color: #ffffff; }}
-QHeaderView::section {{ background: #120004; color: {ROJO}; border: none; border-right: 1px solid #3a0010; padding: 3px 6px; }}
-QDialog {{ border: 1px solid {ROJO}; }}
-QRadioButton::indicator:checked {{ background: {ROJO}; border: 1px solid {ROJO}; border-radius: 6px; }}
-QRadioButton::indicator:unchecked {{ border: 1px solid #888888; border-radius: 6px; }}
-"""
+# La interfaz: los .ui (Qt Designer) y el estilo, en la carpeta «interfaz» al lado de este archivo
+# (empaquetado con PyInstaller, __file__ queda en la carpeta interna, donde también va «interfaz»)
+CARPETA_INTERFAZ = Path(__file__).resolve().parent / "interfaz"
+ESTILO = (CARPETA_INTERFAZ / "estilo.qss").read_text(encoding="utf-8")
+
+
+class ErrorInterfaz(RuntimeError):
+    """Un .ui que no se pudo cargar o al que le falta un widget que usa el código."""
+
+
+def cargar_ui(nombre, padre=None):
+    """Crea los widgets de interfaz/<nombre> (hechos con Qt Designer) y devuelve el de más arriba."""
+    cargador = QUiLoader()
+    # Los widgets propios que aparecen «promovidos» en los .ui
+    for clase in (BarraTiempo, Visualizador):
+        cargador.registerCustomWidget(clase)
+    archivo = QFile(str(CARPETA_INTERFAZ / nombre))
+    if not archivo.open(QIODevice.OpenModeFlag.ReadOnly):
+        raise ErrorInterfaz(f"no se encontró {archivo.fileName()}")
+    try:
+        ui = cargador.load(archivo, padre)
+    finally:
+        archivo.close()
+    if ui is None:
+        raise ErrorInterfaz(f"no se pudo leer {nombre}: {cargador.errorString()}")
+    ui.setProperty("archivo_ui", nombre)
+    return ui
+
+
+def llenar_con_ui(contenedor, nombre):
+    """Carga el .ui y lo pone ocupando todo contenedor (que toma su título y, si es un diálogo, su tamaño)."""
+    ui = cargar_ui(nombre, contenedor)
+    tam = ui.size()
+    capa = QVBoxLayout(contenedor)
+    capa.setContentsMargins(0, 0, 0, 0)
+    capa.addWidget(ui)
+    if ui.windowTitle():
+        contenedor.setWindowTitle(ui.windowTitle())
+    if isinstance(contenedor, QDialog):
+        contenedor.resize(tam)
+    return ui
+
+
+def hijo(ui, nombre, clase=QWidget):
+    """El widget con ese objectName dentro del .ui; si alguien lo borró o renombró en Designer, lo dice claro."""
+    widget = ui.findChild(clase, nombre)
+    if widget is None:
+        raise ErrorInterfaz(f"falta el widget «{nombre}» ({clase.__name__}) en interfaz/{ui.property('archivo_ui')}")
+    return widget
+
 
 
 # ------------------------------------------------------------------- archivos
@@ -376,8 +351,8 @@ def formato_tiempo(ms):
 class BarraTiempo(QSlider):
     """Barra de progreso: un clic salta a ese punto (no de a pasos) y se puede arrastrar."""
 
-    def __init__(self):
-        super().__init__(Qt.Orientation.Horizontal, objectName="barraTiempo")
+    def __init__(self, padre=None):   # el cargador de .ui la crea con el padre
+        super().__init__(Qt.Orientation.Horizontal, padre)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setRange(0, 0)
@@ -403,8 +378,8 @@ class Visualizador(QWidget):
     MUESTRAS = 512
     FRECUENCIA = 22050
 
-    def __init__(self):
-        super().__init__()
+    def __init__(self, padre=None):
+        super().__init__(padre)
         self.setFixedHeight(30)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         n = self.MUESTRAS
@@ -550,24 +525,17 @@ class DialogoOcultar(QDialog):
 
     def __init__(self, padre, opciones):
         super().__init__(padre)
-        self.setWindowTitle("Ocultar carpeta")
         self._opciones = opciones
-        capa = QVBoxLayout(self)
-        texto = QLabel("Sus canciones (y las de sus subcarpetas) dejan de aparecer en la biblioteca.\n"
-                       "Los archivos no se tocan.")
-        capa.addWidget(texto)
+        ui = llenar_con_ui(self, "ocultar.ui")
+        capa = hijo(ui, "opciones").layout()
         self._grupo = QButtonGroup(self)
         for i, (_, visible) in enumerate(opciones):
             boton = QRadioButton(visible)
             boton.setChecked(i == 0)
             self._grupo.addButton(boton, i)
             capa.addWidget(boton)
-        botones = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        botones.button(QDialogButtonBox.StandardButton.Ok).setText("OCULTAR")
-        botones.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
-        botones.accepted.connect(self.accept)
-        botones.rejected.connect(self.reject)
-        capa.addWidget(botones)
+        hijo(ui, "botonOcultar", QPushButton).clicked.connect(self.accept)
+        hijo(ui, "botonCancelar", QPushButton).clicked.connect(self.reject)
 
     def elegida(self):
         return self._opciones[max(0, self._grupo.checkedId())][0]
@@ -579,21 +547,10 @@ class DialogoOcultas(QDialog):
     def __init__(self, ventana):
         super().__init__(ventana)
         self.ventana = ventana
-        self.setWindowTitle("Carpetas ocultas")
-        self.resize(520, 300)
-        capa = QVBoxLayout(self)
-        capa.addWidget(QLabel("Estas carpetas (y sus subcarpetas) no aparecen en la biblioteca."))
-        self.lista = QListWidget(objectName="grupos")
-        capa.addWidget(self.lista, 1)
-        fila = QHBoxLayout()
-        mostrar = QPushButton("MOSTRAR DE NUEVO")
-        mostrar.clicked.connect(self._mostrar)
-        cerrar = QPushButton("Cerrar")
-        cerrar.clicked.connect(self.accept)
-        fila.addWidget(mostrar)
-        fila.addStretch()
-        fila.addWidget(cerrar)
-        capa.addLayout(fila)
+        ui = llenar_con_ui(self, "ocultas.ui")
+        self.lista = hijo(ui, "listaOcultas", QListWidget)
+        hijo(ui, "botonMostrar", QPushButton).clicked.connect(self._mostrar)
+        hijo(ui, "botonCerrar", QPushButton).clicked.connect(self.accept)
         self._llenar()
 
     def _llenar(self):
@@ -621,7 +578,6 @@ class IntroDoll(QWidget):
     """
 
     MARGEN = 6          # aire alrededor de lo que se ilumina
-    ANCHO_TARJETA = 430
 
     def __init__(self, ventana, pasos, avatar, al_terminar):
         super().__init__(ventana)
@@ -634,55 +590,30 @@ class IntroDoll(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setCursor(Qt.CursorShape.ArrowCursor)
 
-        self.tarjeta = QFrame(self, objectName="introTarjeta")
-        capa = QVBoxLayout(self.tarjeta)
-        capa.setContentsMargins(12, 10, 12, 10)
-        capa.setSpacing(8)
-        arriba = QHBoxLayout()
-        arriba.setSpacing(10)
-        self.avatar = QLabel(objectName="introAvatar")
-        self.avatar.setFixedSize(58, 58)
-        self.avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        # La tarjeta de Doll (interfaz/intro.ui): su ancho en Designer es el que usa al ubicarse
+        self.tarjeta = cargar_ui("intro.ui", self)
+        self.ancho_tarjeta = self.tarjeta.width()
+        self.avatar = hijo(self.tarjeta, "introAvatar", QLabel)
         if not avatar.isNull():
+            lado = self.avatar.width() - 2
             self.avatar.setPixmap(avatar.scaled(
-                56, 56, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+                lado, lado, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
         else:
             self.avatar.setText("D011")
-        columna = QVBoxLayout()
-        columna.setSpacing(0)
-        columna.addWidget(QLabel("DOLL", objectName="introNombre"))
-        self.etiqueta_paso = QLabel(objectName="introPaso")
-        columna.addWidget(self.etiqueta_paso)
-        columna.addStretch()
-        arriba.addWidget(self.avatar, 0, Qt.AlignmentFlag.AlignTop)
-        arriba.addLayout(columna, 1)
-        capa.addLayout(arriba)
-        self.texto = QLabel(objectName="introTexto")
-        self.texto.setWordWrap(True)
-        self.texto.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-        capa.addWidget(self.texto, 1)
-        botones = QHBoxLayout()
-        botones.setSpacing(6)
-        self.boton_saltar = self._boton("SALTAR", self.terminar)
-        self.boton_atras = self._boton("‹ ATRÁS", lambda: self.ir(self.paso - 1))
-        self.boton_siguiente = self._boton("SIGUIENTE ›", self.siguiente)
-        botones.addWidget(self.boton_saltar)
-        botones.addStretch()
-        botones.addWidget(self.boton_atras)
-        botones.addWidget(self.boton_siguiente)
-        capa.addLayout(botones)
+        self.etiqueta_paso = hijo(self.tarjeta, "introPaso", QLabel)
+        self.texto = hijo(self.tarjeta, "introTexto", QLabel)
+        self.boton_saltar = hijo(self.tarjeta, "introSaltar", QPushButton)
+        self.boton_atras = hijo(self.tarjeta, "introAtras", QPushButton)
+        self.boton_siguiente = hijo(self.tarjeta, "introSiguiente", QPushButton)
+        self.boton_saltar.clicked.connect(self.terminar)
+        self.boton_atras.clicked.connect(lambda: self.ir(self.paso - 1))
+        self.boton_siguiente.clicked.connect(self.siguiente)
+        self.texto_siguiente = self.boton_siguiente.text()
 
         self._maquina = QTimer(self, interval=14)
         self._maquina.timeout.connect(self._escribir)
         ventana.installEventFilter(self)
         self.setGeometry(ventana.rect())
-
-    def _boton(self, texto, accion):
-        boton = QPushButton(texto, objectName="chico")
-        boton.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        boton.setCursor(Qt.CursorShape.PointingHandCursor)
-        boton.clicked.connect(accion)
-        return boton
 
     # --------------------------------------------------------------- pasos
 
@@ -699,7 +630,7 @@ class IntroDoll(QWidget):
         self.texto_completo = self.pasos[paso][1]
         self.etiqueta_paso.setText(f"ПОМОЩЬ · {paso + 1:02d}/{len(self.pasos):02d}")
         self.boton_atras.setVisible(paso > 0)   # desactivado se veía igual que activo
-        self.boton_siguiente.setText("ENTENDIDO" if paso == len(self.pasos) - 1 else "SIGUIENTE ›")
+        self.boton_siguiente.setText("ENTENDIDO" if paso == len(self.pasos) - 1 else self.texto_siguiente)
         self.letras = 0
         self._acomodar()
         self.texto.setText("")
@@ -749,7 +680,7 @@ class IntroDoll(QWidget):
     def _acomodar(self):
         """Ubica la tarjeta debajo de la zona si entra; si no, arriba; si no, en el medio."""
         self.setGeometry(self.ventana.rect())
-        ancho = min(self.ANCHO_TARJETA, self.width() - 24)
+        ancho = min(self.ancho_tarjeta, self.width() - 24)
         # El alto, con el texto entero (así no salta mientras se escribe)
         self.texto.setText(self.texto_completo)
         alto = self.tarjeta.layout().heightForWidth(ancho)
@@ -892,141 +823,61 @@ class ReproductorDoll(QWidget):
 
     # ------------------------------------------------------------- interfaz
 
-    def _boton(self, texto, accion, ayuda, chico=False, marcable=False):
-        boton = QPushButton(texto)
-        if chico:
-            boton.setObjectName("chico")
-        boton.setToolTip(ayuda)
-        boton.setCheckable(marcable)
-        boton.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # las teclas las maneja la ventana
-        boton.setCursor(Qt.CursorShape.PointingHandCursor)
-        boton.clicked.connect(accion)
-        return boton
-
     def _armar_interfaz(self):
-        raiz = QVBoxLayout(self)
-        raiz.setContentsMargins(25, 15, 25, 10)
-        raiz.setSpacing(6)
+        """Carga interfaz/ventana.ui (Qt Designer) y conecta sus widgets, que se buscan por su nombre."""
+        self.ui = ui = llenar_con_ui(self, "ventana.ui")
 
-        # Título centrado y, en la misma fila, «⋮» a la derecha (como en Android)
-        cabecera = QGridLayout()
-        cabecera.setSpacing(0)
-        for fila_cabecera, (texto, nombre) in enumerate((
-            ("[ СИСТЕМА: D011.Mp3 ]", "titulo"),
-            ("ПРИВЕТ - Absolute Solver Audio Core", "subtitulo"),
-        )):
-            etiqueta = QLabel(texto, objectName=nombre)
-            etiqueta.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            cabecera.addWidget(etiqueta, fila_cabecera, 0)
-        self.boton_menu = self._boton("⋮", self._menu_general, "Más opciones", True)
-        self.boton_menu.setObjectName("menuGeneral")
-        cabecera.addWidget(self.boton_menu, 0, 0, 2, 1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        raiz.addLayout(cabecera)
-        raiz.addSpacing(8)
+        def boton(nombre, accion):
+            b = hijo(ui, nombre, QPushButton)
+            b.clicked.connect(accion)
+            return b
 
-        # Visor estilo terminal: texto y barras a la izquierda, carátula a la derecha
-        visor = QFrame(objectName="visor")
-        capa_visor = QVBoxLayout(visor)
-        capa_visor.setContentsMargins(6, 4, 6, 6)
-        capa_visor.setSpacing(2)
-        capa_visor.addWidget(QLabel(">> SYSTEM_LOG // AUDIO_STREAM_OUTPUT", objectName="cabeceraVisor"))
-        cuerpo = QHBoxLayout()
-        cuerpo.setSpacing(6)
-        columna = QVBoxLayout()
-        columna.setSpacing(4)
-        self.pantalla = QLabel(objectName="pantalla")
-        self.pantalla.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        # Que un nombre largo no empuje la carátula: se recorta con «…»
-        self.pantalla.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.visualizador = Visualizador()
-        columna.addWidget(self.pantalla, 1)
-        columna.addWidget(self.visualizador)
-        self.portada = QLabel(objectName="portada")
-        self.portada.setFixedSize(TAM_PORTADA + 2, TAM_PORTADA + 2)
-        self.portada.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        cuerpo.addLayout(columna, 1)
-        cuerpo.addWidget(self.portada, 0, Qt.AlignmentFlag.AlignTop)
-        capa_visor.addLayout(cuerpo)
-        raiz.addWidget(visor)
+        self.boton_menu = boton("menuGeneral", self._menu_general)
+        self.pantalla = hijo(ui, "pantalla", QLabel)
+        self.visualizador = hijo(ui, "visualizador", Visualizador)
+        self.portada = hijo(ui, "portada", QLabel)
+        self.tam_portada = max(16, self.portada.minimumWidth() - 2)   # sin el borde
 
-        # Barra de progreso
-        self.barra = BarraTiempo()
-        self.barra.setToolTip("Clic o arrastrar para ir a otra parte del tema (← / → : 5 segundos)")
+        self.barra = hijo(ui, "barraTiempo", BarraTiempo)
         self.barra.sliderReleased.connect(lambda: self.player.setPosition(self.barra.value()))
         self.barra.sliderMoved.connect(lambda _: self._actualizar_visor())
-        raiz.addSpacing(4)
-        raiz.addWidget(self.barra)
-        raiz.addSpacing(6)
 
-        # Controles principales
-        controles = QHBoxLayout()
-        controles.setSpacing(6)
-        controles.addStretch()
-        self.boton_abrir = self._boton("[+]\nТРЕКИ", self._menu_abrir, "Abrir o agregar archivos y carpetas (Ctrl+O)")
-        self.boton_anterior = self._boton("<<\nПРЕД", lambda: self.anterior(), "Tema anterior (Ctrl+←)")
-        self.boton_reproducir = self._boton("▶\nИГРАТЬ", lambda: self.reproducir(), "Reproducir")
-        self.boton_pausa = self._boton("❚❚\nПАУЗА", lambda: self.pausar(), "Pausa (Espacio)")
-        self.boton_stop = self._boton("■\nСТОП", lambda: self.detener(), "Detener")
-        self.boton_siguiente = self._boton(">>\nСЛЕД", lambda: self.siguiente(), "Tema siguiente (Ctrl+→)")
-        for boton in (
-            self.boton_anterior, self.boton_reproducir, self.boton_pausa,
-            self.boton_stop, self.boton_siguiente, self.boton_abrir,
-        ):
-            boton.setMinimumSize(70, 46)
-            controles.addWidget(boton)
-        controles.addStretch()
-        raiz.addLayout(controles)
-        raiz.addSpacing(6)
+        self.boton_anterior = boton("botonAnterior", lambda: self.anterior())
+        self.boton_reproducir = boton("botonReproducir", lambda: self.reproducir())
+        self.boton_pausa = boton("botonPausa", lambda: self.pausar())
+        self.boton_stop = boton("botonStop", lambda: self.detener())
+        self.boton_siguiente = boton("botonSiguiente", lambda: self.siguiente())
+        self.boton_abrir = boton("botonAbrir", self._menu_abrir)
 
-        # Lista, modos y volumen en una fila
-        fila = QHBoxLayout()
-        fila.setSpacing(6)
-        self.boton_lista = self._boton("≡ СПИСОК", self._mostrar_lista, "Mostrar u ocultar la lista (L)", True, True)
-        self.boton_aleatorio = self._boton("⤨ СЛУЧ", self._cambiar_aleatorio, "Aleatorio (S)", True, True)
-        self.boton_repetir = self._boton("", self._cambiar_repetir, "Repetir: no / todos / uno (R)", True)
-        for boton in (self.boton_lista, self.boton_aleatorio, self.boton_repetir):
-            boton.setMinimumHeight(28)
-            fila.addWidget(boton)
-        fila.addStretch()
-        self.etiqueta_volumen = etiqueta_volumen = QLabel("◁))", objectName="etiquetaVolumen")
-        etiqueta_volumen.setToolTip("Volumen (↑ / ↓)")
-        self.volumen = QSlider(Qt.Orientation.Horizontal)
-        self.volumen.setRange(0, 100)
-        self.volumen.setFixedWidth(120)
-        self.volumen.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.volumen.setToolTip("Volumen (↑ / ↓)")
-        self.valor_volumen = QLabel(objectName="valorVolumen")
-        self.valor_volumen.setFixedWidth(28)
+        self.boton_lista = boton("botonLista", self._mostrar_lista)
+        self.boton_aleatorio = boton("botonAleatorio", self._cambiar_aleatorio)
+        self.boton_repetir = boton("botonRepetir", self._cambiar_repetir)
+        self.etiqueta_volumen = hijo(ui, "etiquetaVolumen", QLabel)
+        self.volumen = hijo(ui, "volumen", QSlider)
+        self.valor_volumen = hijo(ui, "valorVolumen", QLabel)
         self.volumen.valueChanged.connect(self._cambiar_volumen)
-        fila.addWidget(etiqueta_volumen)
-        fila.addWidget(self.volumen)
-        fila.addWidget(self.valor_volumen)
-        raiz.addLayout(fila)
         # El volumen va en la salida de audio, no en la canción: vale desde
         # el principio y se mantiene al cambiar de tema.
-        self.volumen.setValue(70)
+        self._cambiar_volumen(self.volumen.value())
         self._mostrar_modos()
 
-        # Lista de temas (oculta al principio)
-        self.panel_lista = QListWidget(objectName="lista")
-        self.panel_lista.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.panel_lista.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-        self.panel_lista.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
-        self.panel_lista.setMinimumHeight(120)
-        self.panel_lista.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        # Como Elisa: el reproductor arriba y, abajo, tres paneles (secciones | biblioteca | cola);
+        # entre las partes hay divisores que se arrastran, y sus tamaños se guardan al cerrar
+        self.divisor_principal = hijo(ui, "divisorPrincipal", QSplitter)
+        self.divisor_principal.setStretchFactor(0, 0)   # al agrandar la ventana crecen los paneles
+        self.divisor_principal.setStretchFactor(1, 1)
+        self.panel_secciones = hijo(ui, "panelSecciones")
+        self.panel_biblioteca = hijo(ui, "panelBiblioteca")
+        self.panel_cola = hijo(ui, "panelCola")
+        self.resumen_cola = hijo(ui, "resumenCola", QLabel)
+        boton("botonMenuCola", self._menu_cola)
+
+        self.panel_lista = hijo(ui, "lista", QListWidget)
         self.panel_lista.customContextMenuRequested.connect(self._menu_lista)
         self.panel_lista.itemDoubleClicked.connect(lambda item: self.tocar_fila(self.panel_lista.row(item)))
         self.panel_lista.model().rowsMoved.connect(lambda *_: QTimer.singleShot(0, self._lista_reordenada))
-        # La cola va en la primera pestaña del panel, junto a la biblioteca
         self._armar_biblioteca()
         self.panel.hide()
-        raiz.addWidget(self.panel, 1)
-
-        raiz.addStretch(0)
-        # «/!\» y no «⚠»: en Windows el ⚠ sale como emoji amarillo (Qt ignora el selector U+FE0E)
-        pie = QLabel("[ /!\\ WARNING: PROTOCOL OVERRIDE ENGAGED ]", objectName="pie")
-        pie.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        raiz.addWidget(pie)
 
     def _armar_atajos(self):
         atajos = (
@@ -1072,7 +923,7 @@ class ReproductorDoll(QWidget):
             self.portada.setText("NO\nSIGNAL")
         else:
             self.portada.setPixmap(imagen.scaled(
-                TAM_PORTADA, TAM_PORTADA,
+                self.tam_portada, self.tam_portada,
                 Qt.AspectRatioMode.KeepAspectRatio,
                 Qt.TransformationMode.SmoothTransformation,
             ))
@@ -1152,10 +1003,25 @@ class ReproductorDoll(QWidget):
             self.boton_lista.setChecked(visible)
             return
         self.boton_lista.setChecked(visible)
-        alto = 320
+        ajustar = ajustar_tamano and not (self.isMaximized() or self.isFullScreen())
+        if not visible and ajustar:
+            # Para volver igual: el alto de la ventana y dónde estaba el divisor de arriba
+            self._antes_de_ocultar = (self.height(), self.divisor_principal.saveState())
+            alto = self.height() - (self.panel.height() + self.divisor_principal.handleWidth())
         self.panel.setVisible(visible)
-        if ajustar_tamano and not (self.isMaximized() or self.isFullScreen()):
-            self.resize(self.width(), self.height() + (alto if visible else -alto))
+        # El panel está dentro del divisor, dentro del widget del .ui: que el tamaño mínimo de la
+        # ventana se recalcule ya (si no, al ocultarlo sigue contando y la ventana no se achica)
+        QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
+        self.ui.layout().activate()
+        self.layout().activate()
+        if ajustar:
+            if visible:
+                alto, estado = getattr(self, "_antes_de_ocultar", (self.height() + 320, None))
+                self.resize(self.width(), alto)
+                if estado is not None:
+                    self.divisor_principal.restoreState(estado)
+            else:
+                self.resize(self.width(), alto)
             self._entrar_en_pantalla()
         if visible:
             self._refrescar_lista()
@@ -1184,7 +1050,7 @@ class ReproductorDoll(QWidget):
             item.setToolTip(ruta)
             self.panel_lista.addItem(item)
         self._marcar_actual()
-        self._filtrar_cola()
+        self._resumir_cola()
 
     def _marcar_actual(self):
         for fila in range(self.panel_lista.count()):
@@ -1222,11 +1088,47 @@ class ReproductorDoll(QWidget):
             menu.addAction("Reproducir", lambda: self.tocar_fila(self.panel_lista.row(item)))
             menu.addAction("Quitar de la lista (Supr)", self.quitar_elegidos)
             menu.addSeparator()
+        self._acciones_cola(menu)
+        menu.exec(self.panel_lista.viewport().mapToGlobal(punto))
+
+    def _menu_cola(self):
+        """El ⋮ de la cabecera de la cola (como los botones de la lista de Elisa)."""
+        menu = QMenu(self)
+        if self.lista:
+            menu.addAction("Ir a la que suena", self._ir_a_la_actual)
+            menu.addSeparator()
+        self._acciones_cola(menu)
+        boton = self.sender() if isinstance(self.sender(), QPushButton) else self.panel_lista
+        menu.exec(boton.mapToGlobal(boton.rect().bottomLeft()))
+
+    def _acciones_cola(self, menu):
         if self.lista:
             menu.addAction("Vaciar la lista", self.vaciar_lista)
         menu.addAction("Agregar archivos…", lambda: self.abrir(archivos=True, agregar=True))
         menu.addAction("Agregar carpeta…", lambda: self.abrir(archivos=False, agregar=True))
-        menu.exec(self.panel_lista.viewport().mapToGlobal(punto))
+
+    def _ir_a_la_actual(self):
+        item = self.panel_lista.item(self.indice)
+        if item is not None:
+            self.panel_lista.scrollToItem(item, QAbstractItemView.ScrollHint.PositionAtCenter)
+
+    def _resumir_cola(self):
+        """El pie de la cola: cuántas canciones y cuánto duran (las que se sabe por la biblioteca)."""
+        total, sabidas = 0, 0
+        for ruta in self.lista:
+            c = self.por_ruta.get(os.path.normcase(ruta)) if hasattr(self, "por_ruta") else None
+            if c is not None and c.duracion:
+                total += c.duracion
+                sabidas += 1
+        if not self.lista:
+            self.resumen_cola.setText("Vacía. [+] ТРЕКИ para abrir canciones o una carpeta.")
+            return
+        horas, resto = divmod(total // 1000, 3600)
+        duracion = f"{horas}:{resto // 60:02d}:{resto % 60:02d}" if horas else formato_tiempo(total)
+        aprox = "" if sabidas == len(self.lista) else "≥ "
+        canciones = "canción" if len(self.lista) == 1 else "canciones"
+        self.resumen_cola.setText(f"{len(self.lista)} {canciones} · {aprox}{duracion}" if total else
+                                  f"{len(self.lista)} {canciones}")
 
     def tocar_fila(self, fila):
         if 0 <= fila < len(self.lista):
@@ -1236,7 +1138,7 @@ class ReproductorDoll(QWidget):
             self._tocar_actual()
 
     def quitar_elegidos(self):
-        if not self._lista_abierta() or self.pestanas.currentIndex() != 0:
+        if not self._lista_abierta():
             return
         filas = sorted({self.panel_lista.row(item) for item in self.panel_lista.selectedItems()}, reverse=True)
         if not filas:
@@ -1329,7 +1231,8 @@ class ReproductorDoll(QWidget):
         rutas = [url.toLocalFile() for url in evento.mimeData().urls() if url.isLocalFile()]
         if not rutas:
             return
-        sobre_lista = self._lista_abierta() and self.panel.geometry().contains(evento.position().toPoint())
+        punto = self.panel_cola.mapFrom(self, evento.position().toPoint())
+        sobre_lista = self._lista_abierta() and self.panel_cola.rect().contains(punto)
         con_ctrl = bool(evento.modifiers() & Qt.KeyboardModifier.ControlModifier)
         if sobre_lista or con_ctrl:
             self.agregar_rutas(rutas)
@@ -1562,79 +1465,69 @@ class ReproductorDoll(QWidget):
         self.negra = set(str(x) for x in (ajustes.value("lista_negra", [], type=list) or []))
         self.raices = self._raices()
 
-        self.panel = QWidget()
-        capa = QVBoxLayout(self.panel)
-        capa.setContentsMargins(0, 0, 0, 0)
-        capa.setSpacing(4)
-        fila = QHBoxLayout()
-        fila.setSpacing(6)
-        self.buscador = QLineEdit(objectName="buscador")
-        self.buscador.setPlaceholderText("> ПОИСК: título, artista, álbum…  (Ctrl+F)")
-        self.buscador.setClearButtonEnabled(True)
-        # Solo con clic o Ctrl+F: si no, al abrir se quedaría con el foco y Espacio, S, R… se escribirían ahí
-        self.buscador.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        ui = self.ui
+        self.panel = hijo(ui, "panel", QSplitter)
+        self.panel.setStretchFactor(0, 0)
+        self.panel.setStretchFactor(1, 1)   # la biblioteca es la que crece
+        self.panel.setStretchFactor(2, 0)
+        self.buscador = hijo(ui, "buscador", QLineEdit)
+        # Solo con clic o Ctrl+F (focusPolicy del .ui): si no, al abrir se quedaría con el foco y
+        # Espacio, S, R… se escribirían ahí
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self._reloj_busqueda = QTimer(self, singleShot=True, interval=200)
         self._reloj_busqueda.timeout.connect(self._refrescar_biblioteca)
         self.buscador.textChanged.connect(lambda _: self._reloj_busqueda.start())
-        self.boton_menu_biblioteca = self._boton("⋮", self._menu_biblioteca, "Carpetas ocultas y dónde buscar música", True)
-        self.boton_menu_biblioteca.setMinimumHeight(26)
-        fila.addWidget(self.buscador, 1)
-        fila.addWidget(self.boton_menu_biblioteca)
-        capa.addLayout(fila)
-        self.estado_biblioteca = QLabel(objectName="estadoBiblioteca")
-        capa.addWidget(self.estado_biblioteca)
+        self.boton_menu_biblioteca = hijo(ui, "botonMenuBiblioteca", QPushButton)
+        self.boton_menu_biblioteca.clicked.connect(self._menu_biblioteca)
+        self.estado_biblioteca = hijo(ui, "estadoBiblioteca", QLabel)
 
-        self.pestanas = QTabWidget()
-        self.pestanas.setDocumentMode(False)
-        self.pestanas.tabBar().setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.pestanas.addTab(self.panel_lista, "ОЧЕРЕДЬ")
-        self.arbol_canciones = self._arbol()
-        self.pestanas.addTab(self.arbol_canciones, "ТРЕКИ")
+        # Secciones (como en Elisa): una lista a la izquierda que elige qué muestra el panel del medio.
+        # Tipos: 1 canciones, 2 álbumes, 3 artistas, 4 carpetas = filas 0-3 de «secciones» y páginas 0-3 de «vistas»
+        self.secciones = hijo(ui, "secciones", QListWidget)
+        self.vistas = hijo(ui, "vistas", QStackedWidget)
+        self.titulo_seccion = hijo(ui, "tituloSeccion", QLabel)
+        self.arbol_canciones = self._preparar_arbol(hijo(ui, "arbolCanciones", QTreeWidget))
         self.vistas_grupo = {}
-        for tipo, nombre in ((2, "АЛЬБОМЫ"), (3, "АРТИСТЫ"), (4, "ПАПКИ")):
-            pila = QStackedWidget()
-            lista = QListWidget(objectName="grupos")
-            lista.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        for tipo, sufijo in ((2, "Albumes"), (3, "Artistas"), (4, "Carpetas")):
+            pila = hijo(ui, "pila" + sufijo, QStackedWidget)
+            lista = hijo(ui, "lista" + sufijo, QListWidget)
             lista.itemDoubleClicked.connect(lambda item, t=tipo: self._abrir_grupo(t, item.data(ROL_RUTA)))
-            lista.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             lista.customContextMenuRequested.connect(lambda punto, t=tipo, l=lista: self._menu_grupo(t, l, punto))
-            detalle = QWidget()
-            capa_detalle = QVBoxLayout(detalle)
-            capa_detalle.setContentsMargins(0, 0, 0, 0)
-            capa_detalle.setSpacing(2)
-            cabecera = QHBoxLayout()
-            volver = self._boton("‹", lambda _=False, t=tipo: self._cerrar_grupo(t), "Volver (Esc)", True)
-            titulo = QLabel(objectName="cabeceraVisor")
-            todo = self._boton("▶ TODO", lambda _=False, t=tipo: self._grupo_abierto_hacer(t, "cargar"), "Reproducir todo", True)
-            cola = self._boton("+ COLA", lambda _=False, t=tipo: self._grupo_abierto_hacer(t, "agregar"), "Agregar todo a la cola", True)
-            cabecera.addWidget(volver)
-            cabecera.addWidget(titulo, 1)
-            cabecera.addWidget(todo)
-            cabecera.addWidget(cola)
-            capa_detalle.addLayout(cabecera)
-            arbol = self._arbol()
-            capa_detalle.addWidget(arbol, 1)
-            pila.addWidget(lista)
-            pila.addWidget(detalle)
+            hijo(ui, "volver" + sufijo, QPushButton).clicked.connect(lambda _=False, t=tipo: self._cerrar_grupo(t))
+            hijo(ui, "todo" + sufijo, QPushButton).clicked.connect(
+                lambda _=False, t=tipo: self._grupo_abierto_hacer(t, "cargar"))
+            hijo(ui, "cola" + sufijo, QPushButton).clicked.connect(
+                lambda _=False, t=tipo: self._grupo_abierto_hacer(t, "agregar"))
+            titulo = hijo(ui, "titulo" + sufijo, QLabel)
+            arbol = self._preparar_arbol(hijo(ui, "arbol" + sufijo, QTreeWidget))
+            pila.setCurrentIndex(0)
             self.vistas_grupo[tipo] = (pila, lista, titulo, arbol)
-            self.pestanas.addTab(pila, nombre)
-        self.pestanas.currentChanged.connect(lambda _: self._refrescar_biblioteca())
-        capa.addWidget(self.pestanas, 1)
+        if self.secciones.count() != 4 or self.vistas.count() != 4:
+            raise ErrorInterfaz("interfaz/ventana.ui: «secciones» y «vistas» tienen que tener 4 elementos "
+                                "(canciones, álbumes, artistas, carpetas)")
+        self.secciones.currentRowChanged.connect(self._cambio_seccion)
+        self.secciones.setCurrentRow(0)
+        self._cambio_seccion(0)
 
         # Lo de la última vez enseguida; la búsqueda nueva arranca apenas se muestra la ventana
         self._poner_canciones(bib.desde_cache(bib.cargar_cache(self._archivo_cache())))
         QTimer.singleShot(400, self.buscar_musica)
 
-    def _arbol(self):
-        arbol = QTreeWidget()
-        arbol.setColumnCount(4)
-        arbol.setHeaderLabels(["Título", "Artista", "Álbum", "⏱"])
-        arbol.setRootIsDecorated(False)
-        arbol.setUniformRowHeights(True)
-        arbol.setAlternatingRowColors(True)
-        arbol.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        arbol.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+    def _seccion(self):
+        """Qué muestra la biblioteca: 1 canciones, 2 álbumes, 3 artistas, 4 carpetas."""
+        return max(0, self.secciones.currentRow()) + 1
+
+    def _cambio_seccion(self, fila):
+        if fila < 0:
+            return
+        self.vistas.setCurrentIndex(fila)
+        # El título del panel es el nombre de la sección, sin el símbolo de adelante
+        texto = self.secciones.item(fila).text()
+        self.titulo_seccion.setText(texto.split(" ", 1)[-1] if " " in texto else texto)
+        self._refrescar_biblioteca()
+
+    def _preparar_arbol(self, arbol):
+        """Lo que Designer no guarda de las listas de canciones: cómo se reparten las columnas, y las señales."""
         cabecera = arbol.header()
         cabecera.setStretchLastSection(False)
         cabecera.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
@@ -1644,7 +1537,6 @@ class ReproductorDoll(QWidget):
         arbol.setColumnWidth(1, 130)
         arbol.setColumnWidth(2, 130)
         arbol.itemDoubleClicked.connect(lambda item, _col, a=arbol: self._tocar_de_arbol(a, item))
-        arbol.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         arbol.customContextMenuRequested.connect(lambda punto, a=arbol: self._menu_canciones(a, punto))
         return arbol
 
@@ -1705,17 +1597,14 @@ class ReproductorDoll(QWidget):
         self._ajustes().setValue("lista_negra", sorted(self.negra))
 
     def _refrescar_biblioteca(self):
-        if not hasattr(self, "pestanas"):
+        if not hasattr(self, "vistas_grupo"):   # todavía armando la ventana
             return
         corriendo = self.indexador is not None and self.indexador.corriendo
         self._mostrar_estado_biblioteca("ИНДЕКСАЦИЯ…" if corriendo else None)
         if not self._lista_abierta():
             return
-        tipo = self.pestanas.currentIndex()
+        tipo = self._seccion()
         texto = self.buscador.text()
-        if tipo == 0:
-            self._filtrar_cola()
-            return
         visibles = bib.visibles(self.canciones, self.negra)
         if tipo == 1:
             self._llenar_arbol(self.arbol_canciones, bib.buscar(bib.canciones_ordenadas(visibles), texto))
@@ -1770,7 +1659,7 @@ class ReproductorDoll(QWidget):
         """El tema que suena, en rojo en la pestaña que se ve."""
         if not self._lista_abierta():
             return
-        tipo = self.pestanas.currentIndex()
+        tipo = self._seccion()
         arbol = self.arbol_canciones if tipo == 1 else self.vistas_grupo[tipo][3] if tipo in self.vistas_grupo else None
         if arbol is None:
             return
@@ -1778,14 +1667,6 @@ class ReproductorDoll(QWidget):
         for i in range(arbol.topLevelItemCount()):
             item = arbol.topLevelItem(i)
             self._resaltar(item, os.path.normcase(item.data(0, ROL_RUTA)) == actual)
-
-    def _filtrar_cola(self):
-        """Con el buscador, en la cola quedan a la vista solo los temas que coinciden."""
-        palabras = bib.normalizar(self.buscador.text()).split() if hasattr(self, "buscador") else []
-        for fila in range(self.panel_lista.count()):
-            item = self.panel_lista.item(fila)
-            texto = bib.normalizar(item.text() + " " + os.path.basename(item.data(ROL_RUTA) or ""))
-            item.setHidden(bool(palabras) and not all(p in texto for p in palabras))
 
     def _abrir_grupo(self, tipo, clave):
         self._abiertos[tipo] = clave
@@ -1810,8 +1691,8 @@ class ReproductorDoll(QWidget):
     def _escape(self):
         if self.buscador.text():
             self.buscador.clear()
-        elif self.pestanas.currentIndex() in self._abiertos:
-            self._cerrar_grupo(self.pestanas.currentIndex())
+        elif self._seccion() in self._abiertos:
+            self._cerrar_grupo(self._seccion())
         self.setFocus()
 
     def _tocar_de_arbol(self, arbol, item):
@@ -1878,7 +1759,9 @@ class ReproductorDoll(QWidget):
             "aleatorio": [self.boton_aleatorio],
             "repetir": [self.boton_repetir],
             "volumen": [self.etiqueta_volumen, self.volumen, self.valor_volumen],
-            "panel": [self.panel],
+            "secciones": [self.panel_secciones],
+            "biblioteca": [self.panel_biblioteca],
+            "cola": [self.panel_cola],
             "menu": [self.boton_menu],
         }
 
@@ -2009,13 +1892,25 @@ class ReproductorDoll(QWidget):
         repetir = str(ajustes.value("repetir", "no"))
         self.repetir = repetir if repetir in REPETIR else "no"
         self._mostrar_modos()
-        self.pestanas.setCurrentIndex(min(4, max(0, int(ajustes.value("pestana", 1)))))
+        # En las versiones con pestañas la 0 era la cola (ahora está siempre a la vista, en su panel)
+        self.secciones.setCurrentRow(min(4, max(1, int(ajustes.value("pestana", 1)))) - 1)
         # Desde la 1.3.0 el panel (con la biblioteca) arranca abierto
         if ajustes.value("lista_visible", True, type=bool):
             self._mostrar_lista(True, ajustar_tamano=False)
         geometria = ajustes.value("geometria")
         if geometria is None or not self.restoreGeometry(geometria):
-            self.resize(620, max(self.sizeHint().height(), 680 if self._lista_abierta() else 0))
+            self.resize(980 if self._lista_abierta() else 620,
+                        max(self.sizeHint().height(), 720 if self._lista_abierta() else 0))
+        # Los tamaños de las partes (divisores). La primera vez con los tres paneles, la ventana de
+        # antes (620 de ancho) queda angosta: se ensancha
+        divisores = ajustes.value("divisores", [], type=list) or []
+        if len(divisores) == 2:
+            self.divisor_principal.restoreState(divisores[0])
+            self.panel.restoreState(divisores[1])
+        else:
+            self.panel.setSizes([150, 520, 300])
+            if self._lista_abierta() and self.width() < 980:
+                self.resize(980, self.height())
 
     def restaurar_lista(self):
         """Vuelve a cargar la lista de la última vez (sin reproducir), si los archivos siguen ahí."""
@@ -2035,8 +1930,9 @@ class ReproductorDoll(QWidget):
         ajustes.setValue("aleatorio", self.aleatorio)
         ajustes.setValue("repetir", self.repetir)
         ajustes.setValue("lista_visible", self._lista_abierta())
-        ajustes.setValue("pestana", self.pestanas.currentIndex())
+        ajustes.setValue("pestana", self._seccion())
         ajustes.setValue("geometria", self.saveGeometry())
+        ajustes.setValue("divisores", [self.divisor_principal.saveState(), self.panel.saveState()])
         ajustes.setValue("lista", list(self.lista))
         ajustes.setValue("actual", self.lista[self.indice] if self.lista else "")
         ajustes.setValue("posicion", self.player.position() if self.lista else 0)

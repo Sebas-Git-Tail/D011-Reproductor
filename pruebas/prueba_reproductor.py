@@ -131,7 +131,6 @@ ok(w.volumen.value() == 0, f"↓ baja el volumen: {w.volumen.value()}")
 
 # g) lista (desde la 1.3.0 el panel arranca abierto)
 ok(w._lista_abierta(), "el panel arranca abierto")
-w.pestanas.setCurrentIndex(0)
 QTest.keyClick(w, Qt.Key.Key_L); QTest.qWait(100)
 ok(not w._lista_abierta(), "L oculta el panel")
 QTest.keyClick(w, Qt.Key.Key_L); QTest.qWait(200)
@@ -225,7 +224,7 @@ uno = w.por_ruta.get(os.path.normcase(f"{M}/1 uno.mp3"))
 ok(uno is not None and uno.titulo == "Título Uno" and uno.artista == "Artista A" and 7000 < uno.duracion < 9000,
    f"biblioteca: etiquetas y duración ({uno})")
 ok(any(x.endswith("WhatsApp Voice Notes") for x in w.negra), f"notas de voz de WhatsApp ocultas al empezar ({w.negra})")
-w.pestanas.setCurrentIndex(1); QTest.qWait(100)
+w.secciones.setCurrentRow(0); QTest.qWait(100)
 arbol = w.arbol_canciones
 ok(arbol.topLevelItemCount() == 5, f"ТРЕКИ sin las notas de voz ({arbol.topLevelItemCount()})")
 w.buscador.setText("titulo DOS"); QTest.qWait(400)
@@ -233,7 +232,7 @@ ok(arbol.topLevelItemCount() == 1 and arbol.topLevelItem(0).text(0) == "Título 
 w.buscador.setText("artista"); QTest.qWait(400)
 ok(arbol.topLevelItemCount() == 3, f"buscar por artista ({arbol.topLevelItemCount()})")
 w.buscador.clear(); QTest.qWait(400)
-w.pestanas.setCurrentIndex(4); QTest.qWait(100)
+w.secciones.setCurrentRow(3); QTest.qWait(100)
 pila, lista_carpetas, _, arbol_carpeta = w.vistas_grupo[4]
 ok(lista_carpetas.count() == 2, f"ПАПКИ: dos carpetas a la vista ({lista_carpetas.count()})")
 w.negra.add(os.path.join(M, "sub")); w._refrescar_biblioteca()
@@ -249,11 +248,11 @@ w._grupo_abierto_hacer(4, "cargar"); QTest.qWait(800)
 ok([os.path.basename(x) for x in w.lista] == ["3 tres.aac", "roto.flac"], f"▶ TODO carga la carpeta ({[os.path.basename(x) for x in w.lista]})")
 w._cerrar_grupo(4)
 ok(pila.currentIndex() == 0, "‹ vuelve a la lista de carpetas")
-w.pestanas.setCurrentIndex(2); QTest.qWait(100)
+w.secciones.setCurrentRow(1); QTest.qWait(100)
 ok(w.vistas_grupo[2][1].count() == 2, f"АЛЬБОМЫ: sin etiqueta, una por carpeta ({w.vistas_grupo[2][1].count()})")
-w.pestanas.setCurrentIndex(3); QTest.qWait(100)
+w.secciones.setCurrentRow(2); QTest.qWait(100)
 ok(w.vistas_grupo[3][1].count() == 4, f"АРТИСТЫ: A, B, C y sin artista ({w.vistas_grupo[3][1].count()})")
-w.pestanas.setCurrentIndex(1); QTest.qWait(100)
+w.secciones.setCurrentRow(0); QTest.qWait(100)
 dos = next(arbol.topLevelItem(i) for i in range(arbol.topLevelItemCount()) if arbol.topLevelItem(i).text(0) == "Título Dos")
 w._tocar_de_arbol(arbol, dos); QTest.qWait(1000)
 ok(nombre() == "2 dos.m4a" and len(w.lista) == 5, f"doble clic en ТРЕКИ suena la lista desde ahí ({nombre()}, {len(w.lista)})")
@@ -272,6 +271,30 @@ ok(len(cache) == 6, f"caché de etiquetas guardada ({len(cache)})")
 w3 = r.ReproductorDoll()
 ok(len(w3.canciones) == 6, "la segunda vez la biblioteca aparece enseguida (de la caché)")
 w3.player.stop()
+
+# Interfaz en .ui (Qt Designer): si falta un widget, el error dice cuál y en qué archivo; y ningún
+# botón toma el foco (si no, Espacio apretaría el último botón tocado en vez de pausar)
+try:
+    r.hijo(w3.ui, "noExiste")
+    ok(False, "un widget que falta en el .ui da error")
+except r.ErrorInterfaz as e:
+    ok("noExiste" in str(e) and "ventana.ui" in str(e), f"un widget que falta en el .ui da un error claro ({e})")
+from PySide6.QtWidgets import QPushButton
+con_foco = [b.objectName() for b in w3.ui.findChildren(QPushButton) if b.focusPolicy() != Qt.FocusPolicy.NoFocus]
+ok(not con_foco, f"ningún botón de ventana.ui toma el foco ({con_foco})")
+
+# Como Elisa: paneles con divisores; los tamaños se guardan y vuelven, y la cola tiene su resumen
+w3.show(); QTest.qWaitForWindowExposed(w3); w3._mostrar_lista(True); QTest.qWait(50)
+w3.panel.setSizes([130, 400, 260]); QTest.qWait(50)
+tam = w3.panel.sizes()
+w3.guardar_ajustes(); w4 = r.ReproductorDoll(); w4.resize(w3.size()); w4.show(); QTest.qWaitForWindowExposed(w4); QTest.qWait(50)
+ok(w4.panel.sizes() == tam, f"recuerda el tamaño de los paneles ({w4.panel.sizes()} = {tam})")
+w4.player.stop(); w4.close()
+w3.cargar_rutas([f"{M}/1 uno.mp3", f"{M}/2 dos.m4a"], reproducir=False); QTest.qWait(100)
+ok(w3.resumen_cola.text().startswith("2 canciones"), f"resumen de la cola ({w3.resumen_cola.text()!r})")
+w3.secciones.setCurrentRow(2); QTest.qWait(50)
+ok(w3.vistas.currentIndex() == 2 and w3.titulo_seccion.text() == "АРТИСТЫ", "elegir una sección cambia la vista y el título")
+w3.secciones.setCurrentRow(0)
 
 # Introducción de Doll: pendiente la primera vez, tapa los atajos, se puede ir y volver, y se recuerda
 ok(w3.intro_pendiente(), "la introducción está pendiente la primera vez")
@@ -295,7 +318,7 @@ ok(intro.paso == 0, "← vuelve al paso anterior")
 QTest.keyClick(intro, Qt.Key.Key_Escape); QTest.qWait(50)
 ok(w3.intro is None and not w3.intro_pendiente(), "Esc la cierra y no vuelve a salir sola")
 w3._mostrar_lista(False); w3.mostrar_intro(); QTest.qWait(30)
-ok(len(w3.intro.pasos) == len(r.PASOS_INTRO) - 1, "con el panel cerrado se salta el paso del panel")
+ok(len(w3.intro.pasos) == len(r.PASOS_INTRO) - 2, "con el panel cerrado se saltan los pasos de la biblioteca y la cola")
 w3.intro.terminar(); w3.hide()
 
 # captura con la lista abierta y sonando (en silencio)

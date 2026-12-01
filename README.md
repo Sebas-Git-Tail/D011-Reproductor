@@ -6,7 +6,9 @@ Android en Kotlin (ver «Android»).
 
 ## Qué hace
 
-- Biblioteca con pestañas (cola, canciones, álbumes, artistas y carpetas) y buscador. Encuentra
+- En la PC, ventana como la de Elisa (KDE): el reproductor arriba y abajo tres paneles (secciones,
+  biblioteca y cola) con divisores para cambiarles el tamaño, que se recuerda. En Android, pestañas.
+- Biblioteca (canciones, álbumes, artistas y carpetas) con buscador. Encuentra
   sola la música de la carpeta del usuario y de los otros discos (en Android, la del celular), y
   deja ocultar carpetas (por ejemplo, las notas de voz de WhatsApp, que arrancan ocultas).
 - Reproduce mp3, flac, ogg, opus, wav, m4a, aac y wma. No necesita VLC.
@@ -37,6 +39,12 @@ Android en Kotlin (ver «Android»).
 | Esc | borrar la búsqueda / volver de un álbum, artista o carpeta |
 
 Las teclas multimedia del teclado también andan. En Windows, aunque la ventana esté minimizada.
+
+## Cambiar la interfaz
+
+La ventana de PC está hecha con archivos `.ui` de Qt Designer y un `estilo.qss`, en la carpeta
+[`interfaz`](interfaz/LEEME.md): se pueden mover botones, cambiar textos, tamaños y colores sin
+programar. Ahí está cómo abrirlos y qué nombres no hay que tocar.
 
 ## Usarlo desde el código
 
