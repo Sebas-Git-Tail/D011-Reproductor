@@ -698,7 +698,7 @@ class IntroDoll(QWidget):
         self.paso = paso
         self.texto_completo = self.pasos[paso][1]
         self.etiqueta_paso.setText(f"ПОМОЩЬ · {paso + 1:02d}/{len(self.pasos):02d}")
-        self.boton_atras.setEnabled(paso > 0)
+        self.boton_atras.setVisible(paso > 0)   # desactivado se veía igual que activo
         self.boton_siguiente.setText("ENTENDIDO" if paso == len(self.pasos) - 1 else "SIGUIENTE ›")
         self.letras = 0
         self._acomodar()
