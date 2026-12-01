@@ -167,25 +167,86 @@ class IndiceTest {
         val albumes = Indice.albumes(canciones)
         val disco = albumes.first { it.nombre == "Disco" }
         assertEquals(listOf("01 a.mp3", "02 b.mp3", "AUD-1.mp3"), disco.canciones.map { it.nombre })   // por pista
-        assertEquals("varios", disco.detalle)
+        assertEquals("(Banda)", disco.detalle)                 // el artista deducido, entre paréntesis
         assertTrue(albumes.any { it.nombre == "Vivo" })        // sin etiqueta: el nombre de la carpeta
-        val artistas = Indice.artistas(canciones).map { it.nombre }
-        assertTrue(Indice.SIN_ARTISTA in artistas && "Banda" in artistas)
-        val carpetas = Indice.carpetas(canciones, raices)
-        assertEquals(6, carpetas.size)
-        val rock = carpetas.first { it.nombre == "Rock" }
-        assertEquals("Music", rock.detalle)
-        assertEquals(listOf("01 a.mp3", "02 b.mp3"), rock.canciones.map { it.nombre })
+        val artistas = Indice.artistas(canciones)
+        assertTrue(artistas.any { it.nombre == Indice.SIN_ARTISTA } && artistas.any { it.nombre == "Banda" })
+        assertEquals("1 álbum · 2 pistas", artistas.first { it.nombre == "Banda" }.detalle)
         assertEquals(listOf("Canción", "Bé", "Tema", "x", "Zeta").sorted(), Indice.canciones(canciones.take(3) + canciones.drop(5)).map { it.tituloVisible }.sorted())
-        assertEquals(1, Indice.buscarGrupos(carpetas, "zeta").size)      // por una canción de adentro
+        assertEquals(1, Indice.buscarGrupos(albumes, "disco").size)
     }
 
     @Test
-    fun carpetasSeguidasDeSusSubcarpetas() {
-        val cs = listOf("musica", "musica2/Album", "musica/Disco 2", "musica10").map { c("$raiz/m/$it", "a.mp3") }
-        assertEquals(
-            listOf("m/musica", "m/musica/Disco 2", "m/musica2/Album", "m/musica10"),
-            Indice.carpetas(cs, raices).map { it.detalle + "/" + it.nombre },
+    fun separaArtistasYGeneros() {
+        assertEquals(listOf("CG5", "JT Music"), Indice.separarArtistas("CG5 & JT Music"))
+        assertEquals(listOf("A", "B", "C"), Indice.separarArtistas("A feat. B, C"))
+        assertEquals(listOf("Lil Nas X"), Indice.separarArtistas("Lil Nas X"))
+        assertEquals(listOf("Rock", "Pop"), Indice.separarGeneros("Rock; Pop"))
+        val cs = listOf(
+            Cancion("u1", "a.mp3", "/m", "a", "CG5 & JT Music", "X", 1, 0),
+            Cancion("u2", "b.mp3", "/m", "b", "CG5", "Y", 1, 0),
         )
+        val porNombre = Indice.artistas(cs).associateBy { it.nombre }
+        assertEquals(2, porNombre.getValue("CG5").canciones.size)
+        assertEquals(1, porNombre.getValue("JT Music").canciones.size)
+        assertEquals("2 álbumes · 2 pistas", porNombre.getValue("CG5").detalle)
+    }
+
+    @Test
+    fun arbolDeCarpetas() {
+        val cs = listOf("musica", "musica2/Album", "musica/Disco 2", "musica10").map { c("$raiz/m/$it", "a.mp3") } +
+            c("$raiz/Download", "b.mp3")
+        assertEquals(raiz, Indice.raizComun(cs.map { it.carpeta }))
+        val arbol = Indice.arbol(cs)
+        assertEquals(listOf("Download", "m"), arbol.subcarpetas.map { it.nombre })
+        val m = arbol.subcarpetas[1]
+        assertEquals(listOf("musica", "musica2", "musica10"), m.subcarpetas.map { it.nombre })   // orden natural
+        assertEquals(4, m.todas.size)
+        assertEquals("3 carpetas · 4 pistas", Indice.detalleCarpeta(m))
+        assertEquals("Disco 2", arbol.buscar("$raiz/m/musica/Disco 2")?.nombre)
+        // Todo en una sola carpeta: la raíz es la de arriba, así se ve la carpeta
+        assertEquals("$raiz/m", Indice.raizComun(listOf("$raiz/m/musica")))
+    }
+
+    @Test
+    fun ordena() {
+        val cs = listOf(c("/m", "b.mp3", "B", "Zeta"), c("/m", "a.mp3", "A", "Alfa"), c("/m", "c.mp3", "C", null))
+        assertEquals(listOf("A", "B", "C"), Indice.ordenarCanciones(cs, Orden.TITULO, true).map { it.tituloVisible })
+        assertEquals(listOf("C", "B", "A"), Indice.ordenarCanciones(cs, Orden.TITULO, false).map { it.tituloVisible })
+        assertEquals(listOf("A", "B", "C"), Indice.ordenarCanciones(cs, Orden.ARTISTA, true).map { it.tituloVisible })   // sin artista al final
+        assertEquals("01:02:03", Indice.duracionLarga(3723_000))
+        assertEquals("03:45", Indice.duracionLarga(225_000))
+    }
+}
+
+class LetrasTest {
+    @Test
+    fun lrcSincronizada() {
+        val l = Letras.desdeTexto("[ar:Alguien]\n[00:01.50]Hola\n[00:03.00][00:10.00]Estribillo\n[00:05]Chau")!!
+        assertTrue(l.sincronizada)
+        assertEquals(listOf("Hola", "Estribillo", "Chau", "Estribillo"), l.lineas.map { it.texto })
+        assertEquals(1500L, l.lineas[0].ms)
+        assertEquals(-1, l.indice(1000))
+        assertEquals(1, l.indice(4000))
+        assertEquals(3, l.indice(60_000))
+    }
+
+    @Test
+    fun deCorrido() {
+        val l = Letras.desdeTexto("\nPrimera\r\nSegunda\n\n")!!
+        assertFalse(l.sincronizada)
+        assertEquals(listOf("Primera", "Segunda"), l.lineas.map { it.texto })
+        assertEquals(null, Letras.desdeTexto("   "))
+    }
+
+    @Test
+    fun usltDeId3() {
+        // UTF-8, idioma «spa», descripción vacía, texto
+        val datos = byteArrayOf(3, 's'.code.toByte(), 'p'.code.toByte(), 'a'.code.toByte(), 0) + "La letra".toByteArray()
+        assertEquals("La letra", Letras.desdeUslt(datos))
+        // UTF-16 con BOM
+        val u16 = byteArrayOf(1, 'e'.code.toByte(), 'n'.code.toByte(), 'g'.code.toByte(), 0xFF.toByte(), 0xFE.toByte(), 0, 0) +
+            "Hi".toByteArray(Charsets.UTF_16LE).let { byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + it }
+        assertEquals("Hi", Letras.desdeUslt(u16))
     }
 }

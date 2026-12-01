@@ -48,6 +48,8 @@ object Biblioteca {
 
     @Volatile
     private var porUri: Map<String, Cancion> = emptyMap()
+    @Volatile
+    private var porNombre: Map<String, List<Cancion>> = emptyMap()
     private val alcance = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val cerrojo = Mutex()
     private var observador: ContentObserver? = null
@@ -62,6 +64,12 @@ object Biblioteca {
         ContextCompat.checkSelfPermission(contexto, permiso) == PackageManager.PERMISSION_GRANTED
 
     fun buscarPorUri(uri: String): Cancion? = porUri[uri]
+
+    /**
+     * La canción de la biblioteca que corresponde a un tema de la cola: por dirección o, si se abrió
+     * como archivo suelto (otra dirección), por el nombre del archivo cuando hay uno solo así.
+     */
+    fun buscarTema(t: Tema): Cancion? = porUri[t.uri] ?: porNombre[t.nombre]?.singleOrNull()
 
     /** Lo llama la actividad al ponerse a la vista (también vuelve a mirar el permiso). */
     fun iniciar(contexto: Context) {
@@ -121,13 +129,14 @@ object Biblioteca {
             ajustes.ocultasIniciales = true
         }
         porUri = lista.associateBy { it.uri }
+        porNombre = lista.groupBy { it.nombre }
         _canciones.value = lista
         _estado.value = Estado.LISTA
     }
 
     private fun leerIndice(contexto: Context): List<Cancion> {
         val base = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-        val columnas = arrayOf(
+        val columnas = mutableListOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.DISPLAY_NAME,
             MediaStore.Audio.Media.TITLE,
@@ -136,10 +145,20 @@ object Biblioteca {
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.TRACK,
             @Suppress("DEPRECATION") MediaStore.Audio.Media.DATA,
+            MediaStore.Audio.Media.YEAR,
+            MediaStore.Audio.Media.DATE_ADDED,
+            MediaStore.Audio.Media.DATE_MODIFIED,
+            MediaStore.Audio.Media.SIZE,
+            MediaStore.Audio.Media.MIME_TYPE,
         )
+        // El artista del álbum y el género están en el índice desde Android 11
+        if (Build.VERSION.SDK_INT >= 30) {
+            columnas += MediaStore.Audio.Media.ALBUM_ARTIST
+            columnas += MediaStore.Audio.Media.GENRE
+        }
         val lista = mutableListOf<Cancion>()
         try {
-            contexto.contentResolver.query(base, columnas, null, null, null)?.use { c ->
+            contexto.contentResolver.query(base, columnas.toTypedArray(), null, null, null)?.use { c ->
                 while (c.moveToNext()) {
                     val ruta = c.getString(7) ?: continue
                     val nombre = c.getString(1) ?: ruta.substringAfterLast('/')
@@ -153,6 +172,13 @@ object Biblioteca {
                         album = limpio(c.getString(4)),
                         duracion = c.getLong(5),
                         pista = c.getInt(6),
+                        anio = c.getInt(8),
+                        agregado = c.getLong(9),
+                        modificado = c.getLong(10),
+                        tamano = c.getLong(11),
+                        mime = c.getString(12),
+                        artistaAlbum = if (c.columnCount > 13) limpio(c.getString(13)) else null,
+                        genero = if (c.columnCount > 14) limpio(c.getString(14)) else null,
                     )
                 }
             }

@@ -16,8 +16,8 @@ android {
         targetSdk = 36
         // La versión sale de acá (Compilar-para-Android.sh la usa para el nombre del APK).
         // versionCode = mayor*10000 + menor*100 + parche
-        versionCode = 10500
-        versionName = "1.5.0"
+        versionCode = 10600
+        versionName = "1.6.0"
     }
 
     buildTypes {
@@ -57,6 +57,8 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
+    // Los íconos de Phocid (reproducir todo, repetir, aleatorio, carpeta…); R8 deja solo los que se usan
+    implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.media3:media3-exoplayer:1.6.1")

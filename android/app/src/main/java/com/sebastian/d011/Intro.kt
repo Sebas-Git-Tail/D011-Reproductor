@@ -4,11 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,7 +18,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.Button
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -35,7 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -49,54 +57,52 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 /**
- * Introducción: la primera vez, Doll señala cada control y explica qué hace (los botones están en
- * ruso y no todos entienden los símbolos; lo pidieron en el Discord el 01/12). Los mismos pasos que
- * PASOS_INTRO en reproductor.py, con «tocar» en vez de «clic» y sin las teclas.
+ * Introducción: la primera vez (y otra vez al cambiar de pantalla, como en la 1.6.0), Doll señala
+ * cada parte y explica qué hace (lo pidieron en el Discord el 01/12: «nunca faltan los que no
+ * entienden los botones»). En castellano neutro, porque en el Discord hay gente de varios países.
  */
 internal class PasoIntro(val claves: List<String>, val texto: String)
 
 internal val PASOS_INTRO = listOf(
     PasoIntro(
         emptyList(),
-        "Привет. Soy Doll.\n\nLos botones de este reproductor están en ruso, así que te los voy a " +
-            "explicar una sola vez. Presta atención.",
+        "Привет. Soy Doll.\n\nD011 cambió de forma (ahora se maneja como Phocid), pero los botones " +
+            "siguen en ruso. Te los explico una sola vez. Presta atención.",
     ),
-    PasoIntro(
-        listOf("abrir"),
-        "[+] ТРЕКИ = pistas.\n\nAquí abres canciones o una carpeta entera, o las agregas a la lista.",
-    ),
-    PasoIntro(
-        listOf("reproducir", "pausa", "stop"),
-        "▶ ИГРАТЬ = reproducir\n❚❚ ПАУЗА = pausa\n■ СТОП = detener (vuelve al principio)\n\n" +
-            "También desde la notificación y los auriculares.",
-    ),
-    PasoIntro(listOf("anterior", "siguiente"), "<< ПРЕД = canción anterior\n>> СЛЕД = canción siguiente"),
-    PasoIntro(
-        listOf("barra"),
-        "Esta barra es el tiempo de la canción: tócala o arrástrala para ir a otra parte.",
-    ),
-    PasoIntro(
-        listOf("lista", "aleatorio", "repetir"),
-        "≡ СПИСОК = muestra u oculta la lista\n⤨ СЛУЧ = aleatorio\n" +
-            "↻ = repetir: ВЫКЛ (no), ВСЕ (toda la lista) u ОДИН (una sola)",
-    ),
-    PasoIntro(listOf("volumen"), "◁)) es el volumen de la app."),
-    PasoIntro(
-        listOf("panel"),
-        "Aquí está tu música:\nОЧЕРЕДЬ = cola · ТРЕКИ = canciones · АЛЬБОМЫ = álbumes · " +
-            "АРТИСТЫ = artistas · ПАПКИ = carpetas\n\nПОИСК = buscar. Tocar reproduce; mantener " +
-            "apretado, más opciones.",
-    ),
+    PasoIntro(listOf("buscar"), "ПОИСК = buscar. Escribe algo y se filtra la pestaña que estás viendo."),
+    PasoIntro(listOf("todo"), "Este botón reproduce todo lo que se ve en la pestaña, en ese orden."),
     PasoIntro(
         listOf("menu"),
-        "Si te olvidas de algo, esta introducción queda en ⋮, junto con los créditos.\n\n" +
-            "Конец. Ahora sí: a escuchar música.",
+        "⋮ = más opciones: abrir archivos o una carpeta, «Ver configuración» (orden y cuadrícula), " +
+            "volver a buscar la música y Preferencias.",
+    ),
+    PasoIntro(
+        listOf("pestanas"),
+        "ТРЕКИ = canciones · АЛЬБОМЫ = álbumes · АРТИСТЫ = artistas · АРТ. АЛЬБОМА = artistas del " +
+            "álbum · ЖАНРЫ = géneros · ПЛЕЙЛИСТЫ = listas de reproducción · ПАПКИ = carpetas.\n\n" +
+            "También puedes deslizar de lado para cambiar.",
+    ),
+    PasoIntro(
+        listOf("lista"),
+        "Tocar una canción la reproduce junto con las demás de la lista. Su ⋮ tiene más: reproducir " +
+            "siguiente, añadir a la cola o a una lista, ver el álbum, ocultar la carpeta…\n\n" +
+            "Mantener apretado elige varias.",
+    ),
+    PasoIntro(
+        listOf("mini"),
+        "Aquí está lo que suena: tócalo o deslízalo hacia arriba y se abre el reproductor.\n" +
+            "ИГРАТЬ / ПАУЗА = reproducir / pausa · ПРЕД / СЛЕД = anterior / siguiente · СЛУЧ = " +
+            "aleatorio · ↻ = repetir: ВЫКЛ (no), ВСЕ (toda la lista) u ОДИН (una sola).\n" +
+            "Abajo, ОЧЕРЕДЬ = la cola (se ordena arrastrando ≡); ♡ = favoritos.",
+    ),
+    PasoIntro(
+        emptyList(),
+        "Si te olvidas de algo, esta introducción queda en Preferencias › Misceláneo, y los créditos en " +
+            "Acerca de.\n\nКонец. Ahora sí: a escuchar música.",
     ),
 )
 
@@ -144,6 +150,8 @@ internal fun Intro(marcas: MarcasIntro, alTerminar: () -> Unit) {
     BackHandler(onBack = alTerminar)
     val alTocar by rememberUpdatedState(::siguiente)
 
+    val marco = MaterialTheme.colorScheme.primary
+    val recto = LocalDoll.current
     val zona = actual.claves.mapNotNull { marcas.zonas[it] }
         .reduceOrNull { a, b -> Rect(minOf(a.left, b.left), minOf(a.top, b.top), maxOf(a.right, b.right), maxOf(a.bottom, b.bottom)) }
         ?.translate(-origen)
@@ -171,8 +179,8 @@ internal fun Intro(marcas: MarcasIntro, alTerminar: () -> Unit) {
                 // Sin salirse de la pantalla (la barra de tiempo ocupa todo el ancho): si no, el borde no se ve
                 val borde = 1.dp.toPx()
                 val hueco = zona.inflate(m).intersect(Rect(borde, borde, size.width - borde, size.height - borde))
-                drawRect(Color.Transparent, hueco.topLeft, hueco.size, blendMode = BlendMode.Clear)
-                drawRect(ROJO, hueco.topLeft, hueco.size, style = Stroke(2.dp.toPx()))
+                drawRoundRect(Color.Transparent, hueco.topLeft, hueco.size, CornerRadius(if (recto) 0f else 12.dp.toPx()), blendMode = BlendMode.Clear)
+                drawRoundRect(marco, hueco.topLeft, hueco.size, CornerRadius(if (recto) 0f else 12.dp.toPx()), style = Stroke((if (recto) 2 else 3).dp.toPx()))
             }
         }
         // La tarjeta, en la mitad de la pantalla donde no está lo que se explica
@@ -192,6 +200,51 @@ internal fun Intro(marcas: MarcasIntro, alTerminar: () -> Unit) {
 
 @Composable
 private fun Tarjeta(
+    numero: Int, total: Int, texto: String, letras: Int, ultimo: Boolean,
+    onSaltar: () -> Unit, onAtras: () -> Unit, onSiguiente: () -> Unit, modifier: Modifier,
+) {
+    if (LocalDoll.current) {
+        TarjetaDoll(numero, total, texto, letras, ultimo, onSaltar, onAtras, onSiguiente, modifier)
+        return
+    }
+    val c = MaterialTheme.colorScheme
+    Column(
+        modifier
+            .widthIn(max = 460.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(c.surfaceContainerHigh)
+            .padding(start = 20.dp, end = 12.dp, top = 20.dp, bottom = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // El frente del ícono tiene el margen de los íconos adaptables: se agranda y se recorta
+            Box(Modifier.size(48.dp).clip(CircleShape).background(Color(0xFF050505)), contentAlignment = Alignment.Center) {
+                Image(painterResource(R.drawable.icono_frente), null, Modifier.requiredSize(72.dp))
+            }
+            Column(Modifier.padding(start = 12.dp)) {
+                Text("Doll", style = MaterialTheme.typography.titleMedium, color = c.onSurface)
+                Text("Paso $numero de $total", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        // El texto entero invisible debajo: así la tarjeta no cambia de alto mientras se escribe
+        Box(Modifier.padding(end = 8.dp)) {
+            Text(texto, color = Color.Transparent, style = MaterialTheme.typography.bodyLarge)
+            Text(texto.take(letras), color = c.onSurface, style = MaterialTheme.typography.bodyLarge)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onSaltar) { Text("Saltar") }
+            Spacer(Modifier.weight(1f))
+            if (numero > 1) TextButton(onClick = onAtras) { Text("Atrás") }
+            Button(onClick = onSiguiente) { Text(if (ultimo) "Entendido" else "Siguiente") }
+        }
+    }
+}
+
+/** La tarjeta de Doll como en la PC: caja negra con borde rojo, «DOLL · ПОМОЩЬ» y botones Doll. */
+@Composable
+private fun TarjetaDoll(
     numero: Int, total: Int, texto: String, letras: Int, ultimo: Boolean,
     onSaltar: () -> Unit, onAtras: () -> Unit, onSiguiente: () -> Unit, modifier: Modifier,
 ) {

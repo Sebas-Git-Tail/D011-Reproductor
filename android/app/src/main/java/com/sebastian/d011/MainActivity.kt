@@ -3,6 +3,7 @@ package com.sebastian.d011
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color
+import android.media.audiofx.AudioEffect
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
@@ -14,6 +15,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.IntentCompat
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -25,7 +29,13 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity(), Acciones {
 
-    private lateinit var ajustes: Ajustes
+    companion object {
+        const val ACCION_LISTA = "com.sebastian.d011.LISTA"
+    }
+
+    private lateinit var prefs: Prefs
+    private var app: EstadoApp? = null
+    private var listaAExportar: String? = null
     private val actualizacion = EstadoActualizacion()
     private var controlador: ListenableFuture<MediaController>? = null
     private var agregarAlElegir = false
@@ -46,6 +56,31 @@ class MainActivity : ComponentActivity(), Acciones {
         }
     }
 
+    // Exportar una lista como .m3u8 / importar una
+    private val exportar = registerForActivityResult(ActivityResultContracts.CreateDocument("audio/x-mpegurl")) { uri ->
+        val id = listaAExportar ?: return@registerForActivityResult
+        val l = Listas.lista(id)
+        if (uri == null || l == null) return@registerForActivityResult
+        try {
+            contentResolver.openOutputStream(uri)?.use { it.write(Listas.m3u(l, Biblioteca.canciones.value).toByteArray()) }
+            aviso("Se exportó 1 lista de reproducción")
+        } catch (e: Exception) {
+            aviso("No se pudo exportar: ${e.message}")
+        }
+    }
+
+    private val importar = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        var n = 0
+        for (uri in uris) try {
+            val texto = contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: continue
+            val nombre = Explorador.nombre(this, uri).substringBeforeLast('.')
+            Listas.crear(nombre, Listas.desdeM3u(texto, Biblioteca.canciones.value))
+            n++
+        } catch (_: Exception) {
+        }
+        if (uris.isNotEmpty()) aviso(if (n == 1) "Se importó 1 lista de reproducción" else "Se importaron $n listas de reproducción")
+    }
+
     private var pedidas = 0
     private val pedirPermiso = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) Biblioteca.iniciar(this)
@@ -54,8 +89,9 @@ class MainActivity : ComponentActivity(), Acciones {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
-        ajustes = Ajustes(this)
-        setContent { Aplicacion(ajustes, actualizacion, this) }
+        prefs = Prefs.de(this)
+        Listas.iniciar(this)
+        setContent { Aplicacion(prefs, actualizacion, this) { app = it } }
         if (savedInstanceState == null) procesar(intent)
         // Como Bodrio: al abrir, se fija si hay una versión nueva en el servidor
         lifecycleScope.launch {
@@ -87,6 +123,19 @@ class MainActivity : ComponentActivity(), Acciones {
 
     /** «Abrir con» o «Compartir» desde otra app: reemplaza la lista y suena. */
     private fun procesar(intent: Intent?) {
+        // Acceso directo de una lista (Crear acceso directo): la reproduce
+        if (intent?.action == ACCION_LISTA) {
+            val id = intent.getStringExtra("lista") ?: return
+            lifecycleScope.launch {
+                val s = ServicioReproduccion.activo.filterNotNull().first()
+                val l = Listas.lista(id)
+                if (l == null) { aviso("Lista de reproducción no encontrada"); return@launch }
+                if (Biblioteca.canciones.value.isEmpty()) Biblioteca.escanear(this@MainActivity)
+                val cs = Listas.canciones(l, Biblioteca.canciones.value)
+                if (cs.isNotEmpty()) s.cargar(cs.map { it.tema })
+            }
+            return
+        }
         val uris: List<Uri> = when (intent?.action) {
             Intent.ACTION_VIEW -> listOfNotNull(intent.data)
             Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
@@ -140,6 +189,51 @@ class MainActivity : ComponentActivity(), Acciones {
         }
     }
 
+    override fun exportarLista(id: String) {
+        listaAExportar = id
+        try {
+            exportar.launch((Listas.lista(id)?.nombre ?: "lista") + ".m3u8")
+        } catch (e: Exception) {
+            aviso("No se pudo abrir el selector de archivos.")
+        }
+    }
+
+    override fun importarLista() {
+        try {
+            importar.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/x-mpegurl", "application/vnd.apple.mpegurl", "text/plain", "*/*"))
+        } catch (e: Exception) {
+            aviso("No se pudo abrir el selector de archivos.")
+        }
+    }
+
+    override fun crearAcceso(id: String) {
+        val l = Listas.lista(id) ?: return
+        if (!ShortcutManagerCompat.isRequestPinShortcutSupported(this)) {
+            aviso("Tu pantalla de inicio no admite accesos directos.")
+            return
+        }
+        val info = ShortcutInfoCompat.Builder(this, "lista-$id")
+            .setShortLabel(l.nombre)
+            .setIcon(IconCompat.createWithResource(this, R.mipmap.ic_launcher))
+            .setIntent(Intent(this, MainActivity::class.java).setAction(ACCION_LISTA).putExtra("lista", id))
+            .build()
+        ShortcutManagerCompat.requestPinShortcut(this, info, null)
+    }
+
+    override fun abrirEcualizador() {
+        val s = ServicioReproduccion.activo.value
+        try {
+            startActivity(
+                Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL)
+                    .putExtra(AudioEffect.EXTRA_AUDIO_SESSION, s?.player?.audioSessionId ?: 0)
+                    .putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
+                    .putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
+            )
+        } catch (e: Exception) {
+            aviso("No se puede abrir el ecualizador del sistema")
+        }
+    }
+
     override fun buscarActualizacion() {
         lifecycleScope.launch {
             when (val r = Actualizador.buscar(this@MainActivity)) {
@@ -147,7 +241,7 @@ class MainActivity : ComponentActivity(), Acciones {
                     actualizacion.texto = ""
                     actualizacion.disponible = r.disponible
                 }
-                Actualizador.Resultado.AlDia -> aviso("Tenés la última versión (${BuildConfig.VERSION_NAME}).")
+                Actualizador.Resultado.AlDia -> aviso("Tienes la última versión (${BuildConfig.VERSION_NAME}).")
                 Actualizador.Resultado.SinRespuesta -> aviso("No se pudo conectar con el servidor.")
             }
         }

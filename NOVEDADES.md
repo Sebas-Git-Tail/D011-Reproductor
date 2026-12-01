@@ -1,6 +1,36 @@
 # Novedades
 
-## 1.6.0 (01/12/2026) — ventana como Elisa (Windows)
+## 1.6.0 (01/12/2026) — ventana como Elisa (Windows) e interfaz como Phocid (Android)
+
+Android:
+
+- Se maneja como Phocid, pero con la estética de siempre: negro y rojo holográfico, letra de
+  terminal (ahora incluida en la app, así se ve igual en todos los celulares), Doll de fondo,
+  «[ СИСТЕМА: D011.Mp3 ]» arriba, las pestañas y los botones en ruso (ТРЕКИ, АЛЬБОМЫ, ИГРАТЬ,
+  ПРЕД, СЛЕД, СЛУЧ, ↻ ВЫКЛ/ВСЕ/ОДИН…), el visor con «Статус:» y las barras que se mueven con la
+  música. En Preferencias se puede cambiar a los colores de Material You o de la carátula.
+- La pantalla es como la de Phocid: buscador arriba, «Reproducir todo», ⋮ y pestañas que se
+  deslizan (Pistas, Álbumes, Artistas, Artistas del álbum, Géneros, Listas de reproducción y
+  Carpetas), con la carátula de cada canción y un ⋮ en cada fila.
+- Pantallas de álbum (carátula grande y números de pista), artista (sus álbumes en tarjetas),
+  género, lista y carpeta (con subcarpetas), con «Buscar en lista».
+- Mantener apretado elige varias: barra flotante para elegir todo, invertir, reproducir,
+  reproducir siguiente, a la fila, a una lista o compartir.
+- Listas de reproducción, con Favoritos (♡ en el reproductor): crear, renombrar, editar
+  (arrastrando ≡), ordenar, eliminar, exportar e importar .m3u8 y crear un acceso directo.
+- Abajo, lo que suena; tocarlo o deslizarlo hacia arriba abre el reproductor: carátula grande,
+  panel con el color de la carátula, ♡, y debajo «A continuación» (se ordena arrastrando ≡).
+  En su ⋮: limpiar la fila, guardarla como lista, temporizador de sueño, velocidad y tono.
+- Letra de las canciones que la traen en las etiquetas (sincronizada o de corrido).
+- «Ver configuración»: orden y cuadrícula de cada lista. Detalles de cada canción.
+- Preferencias como las de Phocid: color (D011, Material You, uno elegido o el de la carátula que
+  suena), Doll de fondo, letra de terminal, forma de las carátulas, escala, pestañas,
+  botones de la notificación, reproducir al conectar auriculares, ecualizador del sistema y más.
+- Ya no hay volumen propio (se usa el del celular); СТОП está en el ⋮ del reproductor («Detener»).
+- La introducción de Doll explica la pantalla nueva y vuelve a salir una vez al actualizar.
+
+Windows:
+
 
 - Windows: la ventana se reparte como la de Elisa (el reproductor de KDE). Arriba queda el
   reproductor de siempre y abajo tres paneles: las secciones (01 ТРЕКИ, 02 АЛЬБОМЫ, 03 АРТИСТЫ,
@@ -11,7 +41,7 @@
   cuántas canciones son y cuánto duran. El buscador ahora busca solo en la biblioteca.
 - La introducción de Doll explica los paneles nuevos y los divisores; como la ventana cambió,
   vuelve a salir una vez al actualizar.
-- Android no cambia (sigue en la 1.5.0).
+- Android: interfaz nueva, como la de Phocid (ver abajo).
 - [Sebastián] La interfaz de PC está en `interfaz/*.ui` (Qt Designer) y `interfaz/estilo.qss`;
   ver `interfaz/LEEME.md`.
 

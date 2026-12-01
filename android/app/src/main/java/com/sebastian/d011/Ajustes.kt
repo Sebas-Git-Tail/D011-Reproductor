@@ -5,28 +5,9 @@ import androidx.core.content.edit
 import androidx.media3.common.Player
 import org.json.JSONArray
 
-/** Lo que se recuerda entre una vez y otra: la lista, el tema, el punto donde iba, el volumen y los modos. */
+/** Lo que se recuerda entre una vez y otra: la lista, el tema, el punto donde iba y los modos (lo demás está en [Prefs]). */
 class Ajustes(contexto: Context) {
     private val p = contexto.getSharedPreferences("d011", Context.MODE_PRIVATE)
-
-    var volumen: Int
-        get() = p.getInt("volumen", 70)
-        set(v) = p.edit { putInt("volumen", v) }
-
-    // Desde la 1.3.0 el panel (con la biblioteca) arranca abierto
-    var listaVisible: Boolean
-        get() = p.getBoolean("lista_visible", true)
-        set(v) = p.edit { putBoolean("lista_visible", v) }
-
-    /** Pestaña del panel: 0 cola, 1 canciones, 2 álbumes, 3 artistas, 4 carpetas. */
-    var pestana: Int
-        get() = p.getInt("pestana", 1)
-        set(v) = p.edit { putInt("pestana", v) }
-
-    /** Panel agrandado (el visor queda en una línea). */
-    var panelGrande: Boolean
-        get() = p.getBoolean("panel_grande", false)
-        set(v) = p.edit { putBoolean("panel_grande", v) }
 
     /** Carpetas ocultas de la biblioteca (rutas completas; también se ocultan sus subcarpetas). */
     var listaNegra: Set<String>
@@ -37,11 +18,6 @@ class Ajustes(contexto: Context) {
     var ocultasIniciales: Boolean
         get() = p.getBoolean("ocultas_iniciales", false)
         set(v) = p.edit { putBoolean("ocultas_iniciales", v) }
-
-    /** Ya se vio (o se saltó) la introducción de Doll: no vuelve a salir sola. */
-    var introVista: Boolean
-        get() = p.getBoolean("intro_vista", false)
-        set(v) = p.edit { putBoolean("intro_vista", v) }
 
     var aleatorio: Boolean
         get() = p.getBoolean("aleatorio", false)

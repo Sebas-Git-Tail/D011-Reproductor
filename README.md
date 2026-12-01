@@ -7,7 +7,9 @@ Android en Kotlin (ver «Android»).
 ## Qué hace
 
 - En la PC, ventana como la de Elisa (KDE): el reproductor arriba y abajo tres paneles (secciones,
-  biblioteca y cola) con divisores para cambiarles el tamaño, que se recuerda. En Android, pestañas.
+  biblioteca y cola) con divisores para cambiarles el tamaño, que se recuerda. En Android, se
+  maneja como Phocid (pestañas, listas de reproducción, letra, temporizador, velocidad) con la
+  misma estética de Doll.
 - Biblioteca (canciones, álbumes, artistas y carpetas) con buscador. Encuentra
   sola la música de la carpeta del usuario y de los otros discos (en Android, la del celular), y
   deja ocultar carpetas (por ejemplo, las notas de voz de WhatsApp, que arrancan ocultas).

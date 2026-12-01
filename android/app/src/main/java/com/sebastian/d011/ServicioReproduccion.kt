@@ -5,14 +5,22 @@ package com.sebastian.d011
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -20,16 +28,21 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
+import androidx.media3.extractor.metadata.vorbis.VorbisComment
+import androidx.media3.extractor.metadata.id3.BinaryFrame
+import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSession.MediaItemsWithStartPosition
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.concurrent.thread
-import kotlin.math.ln
+import kotlin.math.pow
 import kotlin.random.Random
 
 /**
@@ -45,11 +58,10 @@ class ServicioReproduccion : MediaSessionService() {
 
         const val SALTO_MS = 5000L       // ← / → adelantan o retroceden esto
 
-        /** La barra de volumen va en escala «de oído»; el reproductor quiere lineal (la cuenta de Qt). */
-        fun volumenLineal(valor: Int): Float {
-            val v = valor.coerceIn(0, 100) / 100.0
-            return if (v >= 0.99) 1f else (-ln(1 - v) / ln(100.0)).toFloat()
-        }
+        // Botones extra de la notificación (Preferencias › Interfaz › Botones de notificaciones)
+        private const val CMD_ALEATORIO = "d011.aleatorio"
+        private const val CMD_REPETIR = "d011.repetir"
+        private const val CMD_FAVORITO = "d011.favorito"
 
         fun itemDe(tema: Tema): MediaItem = MediaItem.Builder()
             .setMediaId(tema.uri)
@@ -64,6 +76,7 @@ class ServicioReproduccion : MediaSessionService() {
         private set
     private var sesion: MediaSession? = null
     private lateinit var ajustes: Ajustes
+    private lateinit var prefs: Prefs
     private val manejador = Handler(Looper.getMainLooper())
 
     private val _error = MutableStateFlow<String?>(null)
@@ -73,6 +86,16 @@ class ServicioReproduccion : MediaSessionService() {
     private val _detenido = MutableStateFlow(true)
     /** Detenido (■) y no en pausa: el visor dice «РЕЖИМ ОЖИДАНИЯ». */
     val detenido: StateFlow<Boolean> = _detenido
+
+    private val _letra = MutableStateFlow<Letra?>(null)
+    /** La letra del tema actual, si las etiquetas la traen. */
+    val letra: StateFlow<Letra?> = _letra
+
+    private val _temporizador = MutableStateFlow<Long?>(null)
+    /** Cuándo se pausa (SystemClock.elapsedRealtime), o null si no hay temporizador de sueño. */
+    val temporizador: StateFlow<Long?> = _temporizador
+    var terminarUltimaPista = true
+        private set
 
     private var erroresSeguidos = 0
     private var saltandoPorError = false
@@ -85,6 +108,8 @@ class ServicioReproduccion : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         ajustes = Ajustes(this)
+        prefs = Prefs.de(this)
+        Listas.iniciar(this)
 
         // El audio pasa también por el visualizador antes de sonar
         val renderizadores = object : DefaultRenderersFactory(this) {
@@ -98,10 +123,8 @@ class ServicioReproduccion : MediaSessionService() {
                 .build()
         }
         player = ExoPlayer.Builder(this, renderizadores)
-            .setAudioAttributes(
-                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
-                true,                              // pausa si otra app toma el audio (una llamada, etc.)
-            )
+            .setAudioAttributes(atributos, prefs.pausarPerdidaFoco)   // pausa si otra app toma el audio
+
             .setHandleAudioBecomingNoisy(true)     // pausa al desenchufar los auriculares
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
@@ -115,9 +138,13 @@ class ServicioReproduccion : MediaSessionService() {
         sesion = MediaSession.Builder(this, player)
             .setSessionActivity(abrirApp)
             .setCallback(llamadas)
+            .setMediaButtonPreferences(botones())
             .build()
         setMediaNotificationProvider(Notificacion(this))
 
+        aplicarPreferencias()
+        aplicarVelocidad()
+        getSystemService(AudioManager::class.java)?.registerAudioDeviceCallback(dispositivos, manejador)
         restaurar()
         manejador.postDelayed(vigia, 1000)
         _activo.value = this
@@ -136,6 +163,7 @@ class ServicioReproduccion : MediaSessionService() {
         _activo.value = null
         guardar()
         manejador.removeCallbacksAndMessages(null)
+        getSystemService(AudioManager::class.java)?.unregisterAudioDeviceCallback(dispositivos)
         Visualizador.ponerSonando(false)
         sesion?.release()
         sesion = null
@@ -174,6 +202,130 @@ class ServicioReproduccion : MediaSessionService() {
             val indice = ajustes.actual.coerceIn(0, maxOf(0, temas.size - 1))
             return Futures.immediateFuture(MediaItemsWithStartPosition(temas.map(::itemDe), indice, ajustes.posicion))
         }
+
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+            val comandos = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                .add(SessionCommand(CMD_ALEATORIO, Bundle.EMPTY))
+                .add(SessionCommand(CMD_REPETIR, Bundle.EMPTY))
+                .add(SessionCommand(CMD_FAVORITO, Bundle.EMPTY))
+                .build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(comandos)
+                .setMediaButtonPreferences(botones())
+                .build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            when (customCommand.customAction) {
+                CMD_ALEATORIO -> cambiarAleatorio()
+                CMD_REPETIR -> cambiarRepetir()
+                CMD_FAVORITO -> {
+                    player.currentMediaItem?.let { Biblioteca.buscarTema(temaDe(it)) }?.let(Listas::alternarFavorito)
+                    actualizarBotones()
+                }
+            }
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+    }
+
+    /** Los botones extra de la notificación, según las preferencias y el estado. */
+    private fun botones(): List<CommandButton> {
+        if (!::prefs.isInitialized) return emptyList()
+        val elegidos = prefs.botonesNotificacion.split(',')
+        val lista = mutableListOf<CommandButton>()
+        if ("repetir" in elegidos) {
+            val (icono, nombre) = when (player.repeatMode) {
+                Player.REPEAT_MODE_ALL -> CommandButton.ICON_REPEAT_ALL to "Modo de repetición: Todo"
+                Player.REPEAT_MODE_ONE -> CommandButton.ICON_REPEAT_ONE to "Modo de repetición: Una"
+                else -> CommandButton.ICON_REPEAT_OFF to "Modo de repetición: Apagado"
+            }
+            lista += CommandButton.Builder(icono).setDisplayName(nombre).setSessionCommand(SessionCommand(CMD_REPETIR, Bundle.EMPTY)).build()
+        }
+        if ("aleatorio" in elegidos) {
+            val on = player.shuffleModeEnabled
+            lista += CommandButton.Builder(if (on) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF)
+                .setDisplayName(if (on) "Modo aleatorio: Encendido" else "Modo aleatorio: Apagado")
+                .setSessionCommand(SessionCommand(CMD_ALEATORIO, Bundle.EMPTY)).build()
+        }
+        if ("favorito" in elegidos) {
+            val fav = Listas.esFavorito(player.currentMediaItem?.let { Biblioteca.buscarTema(temaDe(it))?.uri ?: it.mediaId })
+            lista += CommandButton.Builder(if (fav) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED)
+                .setDisplayName(if (fav) "Eliminar de favoritos" else "Añadir a favoritos")
+                .setSessionCommand(SessionCommand(CMD_FAVORITO, Bundle.EMPTY)).build()
+        }
+        return lista
+    }
+
+    fun actualizarBotones() {
+        sesion?.setMediaButtonPreferences(botones())
+    }
+
+    private val atributos = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
+
+    /** Lo que cambia en Preferencias › Reproducción y en los botones de la notificación. */
+    fun aplicarPreferencias() {
+        player.setAudioAttributes(atributos, prefs.pausarPerdidaFoco)
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setAudioOffloadPreferences(
+                AudioOffloadPreferences.Builder()
+                    .setAudioOffloadMode(
+                        if (prefs.descargaAudio) AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+                        else AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+                    )
+                    .build()
+            )
+            .build()
+        actualizarBotones()
+    }
+
+    /** Velocidad y tono (el tono en semitonos; «sincronizar» = como un disco más rápido). */
+    fun aplicarVelocidad() {
+        val v = prefs.velocidad.coerceIn(0.25f, 4f)
+        val t = if (prefs.sincronizarTono) v else 2.0.pow(prefs.tono / 12.0).toFloat()
+        player.playbackParameters = PlaybackParameters(v, t)
+    }
+
+    /** Reproducir al conectar auriculares (con cable o Bluetooth). */
+    private val dispositivos = object : AudioDeviceCallback() {
+        private val tipos = setOf(
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_USB_HEADSET,
+        )
+        private var primera = true      // al registrarse avisa de los que ya estaban
+
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+            if (primera) { primera = false; return }
+            if (prefs.reproducirAlConectar && addedDevices.any { it.isSink && it.type in tipos } && hayLista && !player.isPlaying)
+                reproducir()
+        }
+    }
+
+    // ---------------------------------------------------------------- temporizador de sueño
+
+    fun programarTemporizador(minutos: Int, terminarPista: Boolean) {
+        manejador.removeCallbacks(finTemporizador)
+        terminarUltimaPista = terminarPista
+        player.pauseAtEndOfMediaItems = false
+        _temporizador.value = SystemClock.elapsedRealtime() + minutos * 60_000L
+        manejador.postDelayed(finTemporizador, minutos * 60_000L)
+    }
+
+    fun cancelarTemporizador() {
+        manejador.removeCallbacks(finTemporizador)
+        player.pauseAtEndOfMediaItems = false
+        _temporizador.value = null
+    }
+
+    private val finTemporizador = Runnable {
+        if (terminarUltimaPista && player.isPlaying) {
+            // Termina la canción que está sonando y ahí se pausa
+            player.pauseAtEndOfMediaItems = true
+        } else {
+            player.pause()
+        }
+        _temporizador.value = null
     }
 
     // ------------------------------------------------------------------------ eventos
@@ -182,7 +334,15 @@ class ServicioReproduccion : MediaSessionService() {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             Visualizador.ponerSonando(isPlaying)
             if (isPlaying) _detenido.value = false
-            else guardar()
+            else {
+                guardar()
+                // El temporizador con «Terminar última pista» ya pausó: vuelve a lo normal
+                if (player.pauseAtEndOfMediaItems && _temporizador.value == null) player.pauseAtEndOfMediaItems = false
+            }
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            _letra.value = letraDe(tracks)
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -201,10 +361,12 @@ class ServicioReproduccion : MediaSessionService() {
             // Con aleatorio y repetir todos, cada vuelta se mezcla de nuevo
             val tl = player.currentTimeline
             val actual = player.currentMediaItemIndex
-            if (player.shuffleModeEnabled && player.repeatMode == Player.REPEAT_MODE_ALL && !tl.isEmpty &&
+            if (prefs.barajarEnRepeticion && player.shuffleModeEnabled && player.repeatMode == Player.REPEAT_MODE_ALL && !tl.isEmpty &&
                 indiceAnterior == tl.getLastWindowIndex(true) && actual == tl.getFirstWindowIndex(true)
             ) mezclar(forzar = true)
             indiceAnterior = actual
+            if (mediaItem == null) _letra.value = null
+            actualizarBotones()
             guardar()
         }
 
@@ -219,13 +381,31 @@ class ServicioReproduccion : MediaSessionService() {
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
             ajustes.aleatorio = shuffleModeEnabled
             mezclar(forzar = false)
+            actualizarBotones()
         }
 
         override fun onRepeatModeChanged(repeatMode: Int) {
             ajustes.repetir = repeatMode
+            actualizarBotones()
         }
 
         override fun onPlayerError(e: PlaybackException) = registrarError(textoError(e))
+    }
+
+    /** USLT de los mp3 y LYRICS de los flac/ogg/opus (lo que trae el archivo que está sonando). */
+    private fun letraDe(tracks: Tracks): Letra? {
+        for (g in tracks.groups) for (i in 0 until g.length) {
+            val m = g.getTrackFormat(i).metadata ?: continue
+            for (j in 0 until m.length()) {
+                val texto = when (val e = m.get(j)) {
+                    is BinaryFrame -> if (e.id == "USLT") Letras.desdeUslt(e.data) else null
+                    is VorbisComment -> if (e.key.uppercase() in Letras.CLAVES_VORBIS) e.value else null
+                    else -> null
+                }
+                Letras.desdeTexto(texto)?.let { return it }
+            }
+        }
+        return null
     }
 
     private fun textoError(e: PlaybackException): String = when (e.errorCode) {
@@ -310,7 +490,7 @@ class ServicioReproduccion : MediaSessionService() {
 
     /** La lista de la última vez (sin reproducir), con los archivos que todavía se pueden leer. */
     private fun restaurar() {
-        player.volume = volumenLineal(ajustes.volumen)
+        player.volume = 1f      // desde la 1.6.0 no hay volumen propio: el del celular
         player.repeatMode = ajustes.repetir
         val temas = ajustes.temas()
         val actual = temas.getOrNull(ajustes.actual)
@@ -500,10 +680,5 @@ class ServicioReproduccion : MediaSessionService() {
             Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
             else -> Player.REPEAT_MODE_OFF
         }
-    }
-
-    fun ponerVolumen(valor: Int) {
-        player.volume = volumenLineal(valor)
-        ajustes.volumen = valor.coerceIn(0, 100)
     }
 }
