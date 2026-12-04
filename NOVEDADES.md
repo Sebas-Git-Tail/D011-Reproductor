@@ -1,5 +1,11 @@
 # Novedades
 
+## 1.7.0 (03/12/2026) — Doll en la cabecera (Android)
+
+- Android: el dibujo de Doll (de dummblyx) aparece arriba a la izquierda, junto a
+  «[ СИСТЕМА: D011.Mp3 ]», en un cuadrado con el borde rojo del visor. Tocarlo abre los créditos.
+- Windows no cambia (sigue en la 1.6.0).
+
 ## 1.6.0 (01/12/2026) — ventana como Elisa (Windows) e interfaz como Phocid (Android)
 
 Android:

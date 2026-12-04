@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -255,7 +256,7 @@ fun Inicio(app: EstadoApp, est: EstadoVista, actualizacion: EstadoActualizacion)
                     BotonMas({ menu { with(app) { general(dialogoVista("inicio_" + actual.id, opcionesPestana(actual))) } } })
                 }
             } else {
-                if (LocalDoll.current) CabeceraSistema()
+                if (LocalDoll.current) CabeceraSistema { app.dialogo = Dialogo.AcercaDe }
                 Row(
                     Modifier.fillMaxWidth().height(if (LocalDoll.current) 64.dp else 84.dp).padding(start = 16.dp, end = 4.dp, top = if (LocalDoll.current) 0.dp else 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -620,12 +621,29 @@ fun PildoraSeleccion(
     }
 }
 
-/** «[ СИСТЕМА: D011.Mp3 ]», la cabecera de siempre de D011 (arriba del buscador). */
+/**
+ * «[ СИСТЕМА: D011.Mp3 ]», la cabecera de siempre de D011 (arriba del buscador), con el dibujo de
+ * Doll de dummblyx a la izquierda (pedido para la 1.7.0). Tocar el dibujo abre los créditos.
+ */
 @Composable
-private fun CabeceraSistema() {
-    Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("[ СИСТЕМА: D011.Mp3 ]", color = ROJO, fontFamily = Mono, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 16.sp)
-        Text("ПРИВЕТ - Absolute Solver Audio Core", color = GRIS, fontFamily = Mono, fontSize = 10.sp)
+private fun CabeceraSistema(onCreditos: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Cuadrada y con el borde rojo de las carátulas del visor; alineada con el buscador
+        androidx.compose.foundation.Image(
+            androidx.compose.ui.res.painterResource(R.drawable.portada), "Créditos",
+            Modifier.size(56.dp).background(Color(0xFF050505)).border(1.dp, ROJO).padding(1.dp).clickable(onClick = onCreditos),
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        )
+        Column(Modifier.weight(1f).padding(start = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                "[ СИСТЕМА: D011.Mp3 ]", color = ROJO, fontFamily = Mono, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                fontSize = 16.sp, maxLines = 1,
+            )
+            Text("ПРИВЕТ - Absolute Solver Audio Core", color = GRIS, fontFamily = Mono, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
