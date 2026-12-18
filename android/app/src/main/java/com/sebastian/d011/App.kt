@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.FolderOff
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Person
@@ -143,6 +144,10 @@ interface Acciones {
     fun importarLista()
     fun crearAcceso(id: String)
     fun abrirEcualizador()
+    /** Borrar del disco (pide confirmación: la de Android desde la 11, la de D011 antes). */
+    fun borrarDelDisco(canciones: List<Cancion>)
+    /** Android 10 o anterior: ya se confirmó en el diálogo de D011. */
+    fun borrarConfirmado(canciones: List<Cancion>)
 }
 
 class EstadoActualizacion {
@@ -177,6 +182,7 @@ sealed interface Dialogo {
     data object Temporizador : Dialogo
     data object Velocidad : Dialogo
     class Ocultar(val carpeta: String) : Dialogo
+    class BorrarDelDisco(val canciones: List<Cancion>) : Dialogo
     data object AcercaDe : Dialogo
 }
 
@@ -279,6 +285,7 @@ class EstadoApp(val contexto: Context, val prefs: Prefs, val acciones: Acciones)
             if (c.album != null) item("Ver álbum “${c.album}”", Icons.Filled.Album) { verAlbum(c) }
             item("Detalles", Icons.Filled.Info) { dialogo = Dialogo.Detalles(c) }
             item("Ocultar carpeta…", Icons.Filled.FolderOff) { dialogo = Dialogo.Ocultar(c.carpeta) }
+            item("Borrar del disco…", Icons.Filled.DeleteForever) { acciones.borrarDelDisco(listOf(c)) }
         }
     }
 

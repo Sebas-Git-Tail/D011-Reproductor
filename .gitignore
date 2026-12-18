@@ -7,3 +7,8 @@ imagenes/doll_pin_png_by_destructorrobo_dfrnvts-300w.png
 imagenes/dummblyx_Twitter___Murder_drones.jpg
 # Capturas de pedidos del Discord (con nombres de otras personas): no van al repo público
 Requerimientos/
+packaging/src/
+packaging/pkg/
+packaging/*.pkg.tar.*
+build/
+windows/taglib-*.tar.gz

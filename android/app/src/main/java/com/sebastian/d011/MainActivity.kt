@@ -1,11 +1,14 @@
 package com.sebastian.d011
 
+import android.app.RecoverableSecurityException
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color
 import android.media.audiofx.AudioEffect
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import android.provider.Settings
 import android.text.format.Formatter
 import android.widget.Toast
@@ -13,6 +16,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.IntentCompat
 import androidx.core.content.pm.ShortcutInfoCompat
@@ -84,6 +88,22 @@ class MainActivity : ComponentActivity(), Acciones {
     private var pedidas = 0
     private val pedirPermiso = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) Biblioteca.iniciar(this)
+    }
+
+    // Borrar del disco: Android pide la confirmación con su propio cuadro (o, en la 10, el permiso por archivo)
+    private var porBorrar: List<Cancion> = emptyList()
+    private var reintentarBorrado = false
+    private val confirmarBorrado = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        val cs = porBorrar
+        porBorrar = emptyList()
+        if (r.resultCode != RESULT_OK) return@registerForActivityResult
+        if (reintentarBorrado) borrarConfirmado(cs)   // Android 10: con el permiso dado, se vuelve a intentar
+        else borradas(cs)
+    }
+    private val pedirEscritura = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        val cs = porBorrar
+        porBorrar = emptyList()
+        if (ok) borrarConfirmado(cs) else aviso("Sin permiso para borrar.")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -179,6 +199,51 @@ class MainActivity : ComponentActivity(), Acciones {
         }
         pedidas++
         pedirPermiso.launch(Biblioteca.permiso)
+    }
+
+    override fun borrarDelDisco(canciones: List<Cancion>) {
+        if (canciones.isEmpty()) return
+        if (Build.VERSION.SDK_INT >= 30) {
+            porBorrar = canciones
+            reintentarBorrado = false
+            val pedido = MediaStore.createDeleteRequest(contentResolver, canciones.map { Uri.parse(it.uri) })
+            confirmarBorrado.launch(IntentSenderRequest.Builder(pedido.intentSender).build())
+        } else app?.dialogo = Dialogo.BorrarDelDisco(canciones)
+    }
+
+    override fun borrarConfirmado(canciones: List<Cancion>) {
+        if (Build.VERSION.SDK_INT < 29 &&
+            checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            porBorrar = canciones
+            pedirEscritura.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            return
+        }
+        val hechas = mutableListOf<Cancion>()
+        for ((i, c) in canciones.withIndex()) {
+            try {
+                if (contentResolver.delete(Uri.parse(c.uri), null, null) > 0) hechas += c
+            } catch (e: SecurityException) {
+                // Android 10: una canción que no agregó D011 necesita permiso; se pide y se sigue después
+                if (Build.VERSION.SDK_INT >= 29 && e is RecoverableSecurityException) {
+                    borradas(hechas)
+                    porBorrar = canciones.drop(i)
+                    reintentarBorrado = true
+                    confirmarBorrado.launch(IntentSenderRequest.Builder(e.userAction.actionIntent.intentSender).build())
+                    return
+                }
+                aviso("Android no dejó borrar «${c.tituloVisible}».")
+            }
+        }
+        borradas(hechas)
+    }
+
+    /** Ya no están en el teléfono: salen de la fila (la biblioteca se entera sola por el índice de Android). */
+    private fun borradas(canciones: List<Cancion>) {
+        if (canciones.isEmpty()) return
+        app?.s?.quitarUris(canciones.map { it.uri }.toSet())
+        aviso(if (canciones.size == 1) "Se borró «${canciones[0].tituloVisible}»." else "Se borraron ${canciones.size} canciones.")
+        Biblioteca.volverABuscar(this)
     }
 
     override fun volverABuscar() {

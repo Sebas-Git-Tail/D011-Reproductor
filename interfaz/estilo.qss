@@ -1,4 +1,4 @@
-/* Estilo de D011 (estética Doll / Murder Drones). Lo carga reproductor.py para toda la app.
+/* Estilo de D011 (estética Doll / Murder Drones). Lo carga D011 para toda la app.
    Colores: negro #0a0a0a, rojo #ff0033, rojo oscuro #330008, texto #e0e0e0.
    Los widgets se eligen por su nombre (#nombre, el objectName del .ui) o, si son varios con
    el mismo aspecto, por la propiedad dinámica «clase» (chico, cabeceraVisor, grupos). */

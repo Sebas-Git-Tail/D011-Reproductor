@@ -1,5 +1,25 @@
 # Novedades
 
+## 2.0.0 (PC) y 1.8.0 (Android) (18/12/2026) — Borrar del disco, la PC en C++ y versión para Linux
+
+Las dos:
+
+- «Borrar del disco…» en el menú de una canción (de la biblioteca o de la cola), pedido por D011.
+  Pregunta antes y la saca también de la cola; si era la que sonaba, sigue la siguiente.
+  - PC: va a la papelera (se puede recuperar). También en el clic derecho de varias elegidas.
+  - Android: lo confirma Android con su propio cuadro (desde Android 11; antes, uno de D011). También
+    en la barra de selección de la biblioteca (mantener apretado). En Android no hay papelera.
+
+PC (Windows y Linux):
+
+- Reescrito en C++ con Qt 6: un solo programa, sin Python. Se ve y se maneja igual que la 1.6.0
+  (la misma ventana, los mismos .ui de `interfaz/` y la misma configuración: la lista, la biblioteca y
+  las carpetas ocultas siguen ahí al actualizar).
+- **Versión para Linux**: paquete de Arch (`packaging/PKGBUILD`), con acceso en el menú y «Abrir con».
+- Windows: instalador y portable nuevos. La 1.x instalada se actualiza encima (se borra lo viejo de
+  PyInstaller). Ojo: como `D011.exe` ya no es el Python firmado, el «Control de aplicaciones
+  inteligente» de Windows 11 también frena la portable.
+
 ## 1.7.0 (03/12/2026) — Doll en la cabecera (Android)
 
 - Android: el dibujo de Doll (de dummblyx) aparece arriba a la izquierda, junto a

@@ -42,6 +42,7 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.DragHandle
@@ -551,6 +552,7 @@ private fun androidx.compose.foundation.lazy.LazyItemScope.FilaCola(app: EstadoA
                     if (c != null) item("Añadir a lista de reproducción", Icons.AutoMirrored.Filled.PlaylistAdd) { app.aLista(listOf(c)) }
                     item("Compartir", Icons.Filled.Share) { app.compartirUris(listOf(android.net.Uri.parse(f.tema.uri)), c?.mime) }
                     if (c != null) {
+                        item("Borrar del disco…", Icons.Filled.DeleteForever) { app.acciones.borrarDelDisco(listOf(c)) }
                         division()
                         for (a in c.artistas) item("Ver artista “$a”", Icons.Filled.Person) { app.verArtista(a) }
                         if (c.album != null) item("Ver álbum “${c.album}”", Icons.Filled.Album) { app.verAlbum(c) }

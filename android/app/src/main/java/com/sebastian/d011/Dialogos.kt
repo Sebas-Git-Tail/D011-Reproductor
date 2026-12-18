@@ -120,13 +120,29 @@ fun Dialogos(app: EstadoApp, est: EstadoVista) {
         Dialogo.Temporizador -> DialogoTemporizador(est.s, cerrar)
         Dialogo.Velocidad -> DialogoVelocidad(app, est.s, cerrar)
         is Dialogo.Ocultar -> DialogoOcultar(d.carpeta, cerrar)
+        is Dialogo.BorrarDelDisco -> {
+            val n = d.canciones.size
+            AlertDialog(
+        modifier = Modifier.bordeDoll(), titleContentColor = colorTitulo(),
+                onDismissRequest = cerrar,
+                title = { Text(if (n == 1) "¿Borrar del disco?" else "¿Borrar $n canciones del disco?") },
+                text = {
+                    Text(
+                        (if (n == 1) "«${d.canciones[0].tituloVisible}» se borrará del teléfono." else "Se borrarán del teléfono.") +
+                            " No se puede deshacer."
+                    )
+                },
+                confirmButton = { TextButton(onClick = { app.acciones.borrarConfirmado(d.canciones); cerrar() }) { Text("Borrar") } },
+                dismissButton = { TextButton(onClick = cerrar) { Text("Cancelar") } },
+            )
+        }
         Dialogo.AcercaDe -> AlertDialog(
         modifier = Modifier.bordeDoll(), titleContentColor = colorTitulo(),
             onDismissRequest = cerrar,
             confirmButton = { TextButton(onClick = cerrar) { Text("OK") } },
             title = { Text("D011 ${BuildConfig.VERSION_NAME}") },
             text = {
-                // El mismo texto que el «Acerca de» de la PC (CREDITOS en reproductor.py)
+                // El mismo texto que el «Acerca de» de la PC (CREDITOS en pc/ventana.cpp)
                 Text(
                     "Este es un proyecto creado únicamente por diversión; el personaje y las imágenes son " +
                         "propiedad de sus respectivos artistas:\n\n" +

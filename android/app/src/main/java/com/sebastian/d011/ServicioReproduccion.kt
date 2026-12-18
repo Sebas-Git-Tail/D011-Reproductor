@@ -656,6 +656,15 @@ class ServicioReproduccion : MediaSessionService() {
         }
     }
 
+    /** Saca de la fila las canciones con esas direcciones (al borrarlas del disco). */
+    fun quitarUris(uris: Set<String>) {
+        val indices = (0 until player.mediaItemCount).filter { i ->
+            val t = temaDe(player.getMediaItemAt(i))
+            t.uri in uris || Biblioteca.buscarTema(t)?.uri in uris
+        }
+        if (indices.isNotEmpty()) quitar(indices)
+    }
+
     fun mover(de: Int, a: Int) {
         val n = player.mediaItemCount
         if (de in 0 until n && a in 0 until n && de != a) player.moveMediaItem(de, a)

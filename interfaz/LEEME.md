@@ -11,14 +11,14 @@ en estos archivos `.ui`, que se editan con **Qt Designer** (arrastrando cosas, s
 | `ocultas.ui` | el diálogo «Carpetas ocultas» |
 | `estilo.qss` | colores, letras y bordes de todo (como CSS) |
 
-`reproductor.py` los carga al abrir: si cambiás un `.ui` y volvés a abrir el reproductor, ya se ve.
+D011 los carga al abrir: si cambiás un `.ui` y volvés a abrir el reproductor, ya se ve (no hace falta compilar).
 
 ## Abrirlos
 
 - **Linux (Arch):** `pacman -S qt6-tools` y, desde la carpeta del proyecto:
   `designer6 -stylesheet interfaz/estilo.qss interfaz/ventana.ui`
-- **Windows:** con Python y `pip install pyside6`:
-  `pyside6-designer -stylesheet interfaz\estilo.qss interfaz\ventana.ui`
+- **Windows:** el Designer que viene con Qt (`designer.exe`, en la carpeta `bin` de Qt):
+  `designer -stylesheet interfaz\estilo.qss interfaz\ventana.ui`
 
 Con `-stylesheet` Designer muestra los colores de Doll (también en sus propios menús). Sin eso
 se ve gris, pero se edita igual.
@@ -58,4 +58,4 @@ Varios widgets con el mismo aspecto tienen la propiedad dinámica **`clase`** (`
 `cabeceraVisor`, `cabeceraPanel`, `grupos`), que es la que usa `estilo.qss`; a un botón nuevo se le puede poner
 `clase = chico` para que quede igual a los demás.
 
-Después de cambiar algo, conviene correr las pruebas: `python3 pruebas/prueba_reproductor.py`.
+Después de cambiar algo, conviene correr las pruebas: `cmake --build build && ctest --test-dir build`.

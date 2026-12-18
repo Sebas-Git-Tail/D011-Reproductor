@@ -1,8 +1,8 @@
 # D011 Reproductor
 
 Reproductor de música con estética de Doll (*Murder Drones*): negro, rojo holográfico,
-textos en ruso y letra de terminal. Hecho en Python con PySide6 (Qt 6), con una versión para
-Android en Kotlin (ver «Android»).
+textos en ruso y letra de terminal. Para PC (Windows y Linux) está hecho en C++ con Qt 6; para
+Android, en Kotlin (ver «Android»).
 
 ## Qué hace
 
@@ -17,6 +17,7 @@ Android en Kotlin (ver «Android»).
 - Muestra título, artista y carátula de cada canción (si el archivo los trae).
 - Barra de progreso para adelantar o volver, y barras que se mueven con la música.
 - Lista de temas: doble clic para elegir, arrastrar para reordenar, clic derecho para quitar.
+- «Borrar del disco…» (clic derecho en una canción): pregunta antes y la manda a la papelera.
 - Aleatorio y repetir (no / todos / uno).
 - Arrastrar canciones o carpetas a la ventana (con Ctrl, o soltándolas sobre la lista, se agregan).
 - Recuerda la lista, el tema, el punto donde iba, el volumen y los modos.
@@ -48,19 +49,21 @@ La ventana de PC está hecha con archivos `.ui` de Qt Designer y un `estilo.qss`
 [`interfaz`](interfaz/LEEME.md): se pueden mover botones, cambiar textos, tamaños y colores sin
 programar. Ahí está cómo abrirlos y qué nombres no hay que tocar.
 
-## Usarlo desde el código
+## Compilarlo (PC)
+
+El código está en `pc/` (C++17, Qt 6.8 o más nuevo, TagLib para las etiquetas y carátulas).
+En Arch Linux: `pacman -S cmake ninja qt6-base qt6-multimedia qt6-multimedia-ffmpeg qt6-tools taglib`.
 
 ```
-pip install PySide6 mutagen
-python reproductor.py [canciones o carpetas]
+cmake -S . -B build -G Ninja
+cmake --build build
+build/d011 [canciones o carpetas]
 ```
 
-En Arch Linux: `pacman -S pyside6 qt6-multimedia-ffmpeg python-mutagen`.
-`mutagen` es opcional: sin él no hay carátulas (el título y el artista los lee Qt igual) y la
-biblioteca muestra solo nombres de archivo.
+Para instalarlo como paquete: `cd packaging && makepkg -si`.
 
-La biblioteca está en `biblioteca.py` (sin Qt). Guarda lo que encontró en
-`biblioteca.json` (carpeta de datos de la app). `D011_BIBLIOTECA=carpeta[:otra]` cambia dónde busca.
+La biblioteca está en `pc/biblioteca.cpp`. Guarda lo que encontró en `biblioteca.json` (carpeta de
+datos de la app). `D011_BIBLIOTECA=carpeta[:otra]` cambia dónde busca.
 
 ## Imágenes
 
@@ -69,7 +72,8 @@ de fondo, que se dibuja apagada detrás de todo), en `.png`, `.jpg` o `.webp`. S
 
 - Windows: `C:\Program Files\D011\imagenes\`
 - Linux: `/usr/share/d011/imagenes/` o `/usr/local/share/d011/imagenes/`
-- La carpeta `imagenes/` al lado de `reproductor.py` (o del `.exe`)
+- La carpeta `imagenes/` al lado del programa
+- Las que vienen adentro del programa
 
 Este es un proyecto creado únicamente por diversión; el personaje y las imágenes son propiedad de sus
 respectivos artistas: logo, **Glitch Productions**; imagen de interfaz, **dummblyx**; ícono, un pin de
@@ -77,16 +81,14 @@ respectivos artistas: logo, **Glitch Productions**; imagen de interfaz, **dummbl
 
 ## Windows
 
-Hay dos formas de distribuirlo. Las dos se arman en una máquina virtual con Windows (ver `windows/`):
+`windows/Compilar-en-Windows.bat` (en una máquina con Windows, Qt 6 para MinGW con Qt Multimedia,
+CMake, Ninja e Inno Setup) compila y arma las dos formas de distribuirlo:
 
-- **Instalador** (`D011-Setup-<versión>.exe`, Inno Setup + PyInstaller): instala en `C:\Program Files\D011`.
-  Windows 11 con el «Control de aplicaciones inteligente» activado lo bloquea, porque no está firmado.
-- **Portable** (`D011-portable-<versión>.zip`): se descomprime y se abre `D011.exe`. No lleva nada sin
-  firma (`D011.exe` es el `pythonw.exe` oficial de python.org con otro nombre; ver
-  `windows/portable/sitecustomize.py`), así que el «Control de aplicaciones inteligente» lo deja abrir.
+- **Instalador** (`D011-Setup-<versión>.exe`): instala en `C:\Program Files\D011`.
+- **Portable** (`D011-portable-<versión>.zip`): se descomprime y se abre `D011.exe`.
 
-Pasos: `windows/pasos/paso1..5.ps1` (Python, dependencias, PyInstaller, Inno Setup, instalar y probar) y
-`windows/portable/armar-portable.ps1`. La versión sale de `VERSION` en `reproductor.py`.
+Windows 11 con el «Control de aplicaciones inteligente» activado los bloquea, porque no están firmados.
+La versión sale del `project(D011 VERSION …)` de `CMakeLists.txt`.
 
 ## Android
 
@@ -105,9 +107,10 @@ de `versionName` en `android/app/build.gradle.kts`. Android 8 o más nuevo.
 ## Pruebas
 
 ```
-python3 pruebas/prueba_reproductor.py
+cmake --build build && ctest --test-dir build --output-on-failure
 ```
 
 Sin ventana visible y en silencio: genera tonos de prueba en una carpeta temporal y revisa la lista,
-las teclas, la barra, los modos, las etiquetas, las carátulas, el visualizador, los archivos dañados
-y que se acuerde de todo al volver a abrir. Necesita `ffmpeg`, `Pillow` y `mutagen`.
+las teclas, la barra, los modos, las etiquetas, las carátulas, el visualizador, los archivos dañados,
+la biblioteca, «Borrar del disco» y que se acuerde de todo al volver a abrir. Necesita `ffmpeg`.
+Con `build/prueba_reproductor --captura ventana.png` guarda cómo se ve la ventana al final.

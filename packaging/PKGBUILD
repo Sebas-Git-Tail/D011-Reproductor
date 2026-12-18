@@ -1,0 +1,40 @@
+# Maintainer: Sebastian
+#
+# D011, el reproductor de música con la estética de Doll (versión de PC en C++ con Qt 6).
+# Se construye desde el árbol del proyecto (la carpeta de arriba): no hace falta copiar archivos.
+#   cd packaging && makepkg -si
+
+pkgname=d011
+pkgver=2.0.0
+pkgrel=1
+pkgdesc="Reproductor de música con la estética de Doll (Murder Drones)"
+arch=('x86_64')
+license=('custom')
+
+depends=(
+    'qt6-base'
+    'qt6-multimedia'
+    'qt6-multimedia-ffmpeg'   # el que decodifica el audio (mp3, flac, m4a, opus, wma…)
+    'qt6-tools'               # QtUiTools: la interfaz se carga de los .ui
+    'taglib'                  # título, artista, álbum y carátula
+)
+makedepends=(
+    'cmake'
+    'ninja'
+    'pkgconf'
+)
+
+source=()
+sha256sums=()
+
+build() {
+    cmake -S "$startdir/.." -B "$srcdir/build" -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DBUILD_TESTING=OFF
+    cmake --build "$srcdir/build"
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+}

@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Folder
@@ -615,6 +616,10 @@ fun PildoraSeleccion(
         IconButton(onClick = { app.aLista(elegidas()); hecho() }) { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, "Añadir a lista de reproducción") }
         IconButton(onClick = { app.compartir(elegidas()) }) { Icon(Icons.Filled.Share, "Compartir") }
         if (borrarListas != null) IconButton(onClick = { borrarListas(seleccion.claves.toList()); hecho() }) { Icon(Icons.Filled.Delete, "Eliminar") }
+        // En la biblioteca (no en una lista de reproducción): borrar del teléfono
+        if (borrarListas == null && quitar == null) IconButton(onClick = { app.acciones.borrarDelDisco(elegidas().distinctBy { it.uri }); hecho() }) {
+            Icon(Icons.Filled.DeleteForever, "Borrar del disco")
+        }
         if (quitar != null) IconButton(onClick = {
             quitar(lista.withIndex().filter { it.value.clave in seleccion.claves }.map { it.index }); hecho()
         }) { Icon(Icons.Filled.Delete, "Eliminar de la lista de reproducción") }
